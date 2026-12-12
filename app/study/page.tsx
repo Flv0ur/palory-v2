@@ -319,6 +319,7 @@ export default function StudyPage() {
     useState<AssessmentType>("Quiz");
   const [todayDate, setTodayDate] = useState("");
   const [genTestDate, setGenTestDate] = useState("");
+  const [genCustomInstructions, setGenCustomInstructions] = useState("");
   const [generating, setGenerating] = useState(false);
 
   // Active lesson modal state
@@ -507,6 +508,7 @@ export default function StudyPage() {
           assessmentType: genAssessmentType,
           testDate: genTestDate,
           localDate: todayDate || toLocalDateKey(new Date()),
+          customInstructions: genCustomInstructions,
         }),
       });
 
@@ -930,6 +932,24 @@ export default function StudyPage() {
             setGenTestDate(e.target.value);
           }}
           className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <label
+          htmlFor="study-custom-instructions"
+          className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+        >
+          Custom Focus &amp; Instructions
+        </label>
+        <textarea
+          id="study-custom-instructions"
+          disabled={generating}
+          value={genCustomInstructions}
+          onChange={(e) => setGenCustomInstructions(e.target.value)}
+          placeholder="Tell Gemini what to focus on — e.g., “Focus on chapters 4–5 formulas, make multiple-choice questions harder, include step-by-step explanations”"
+          rows={3}
+          className="w-full resize-y rounded-2xl border border-zinc-200 bg-white px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-500 focus:accent-strong-border focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
         />
       </div>
 

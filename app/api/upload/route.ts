@@ -5,12 +5,14 @@ import {
   Type,
   createPartFromBase64,
   createPartFromUri,
+  createUserContent,
+  type Content,
   type File as GenAIFile,
   type Part,
 } from "@google/genai";
 import { getAuthenticatedSupabase } from "@/lib/serverSupabase";
 
-type SupportedFileCategory = "image" | "pdf" | "audio" | "video";
+type SupportedFileCategory = "image" | "pdf" | "doc" | "audio" | "video";
 
 interface StructuredStudyPayload {
   overview: string;
@@ -29,6 +31,9 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
   heic: "image/heic",
   heif: "image/heif",
   pdf: "application/pdf",
+  txt: "text/plain",
+  md: "text/markdown",
+  markdown: "text/markdown",
   mp3: "audio/mp3",
   wav: "audio/wav",
   m4a: "audio/mp4",
@@ -57,6 +62,7 @@ function resolveMimeType(file: File): string {
 function classifyFileType(mimeType: string): SupportedFileCategory | null {
   if (mimeType === "application/pdf") return "pdf";
   if (mimeType.startsWith("image/")) return "image";
+  if (mimeType.startsWith("text/")) return "doc";
   if (mimeType.startsWith("audio/")) return "audio";
   if (mimeType.startsWith("video/")) return "video";
   return null;
@@ -184,37 +190,6 @@ export async function POST(request: Request) {
         ? rawTitle.trim()
         : stripExtension(fileEntry.name);
 
-    const arrayBuffer = await fileEntry.arrayBuffer();
-    let mediaPart: Part;
-
-    if (
-      fileCategory === "image" &&
-      fileEntry.size < INLINE_IMAGE_BYTE_LIMIT
-    ) {
-      const base64 = Buffer.from(arrayBuffer).toString("base64");
-      mediaPart = createPartFromBase64(base64, mimeType);
-    } else {
-      const blob = new Blob([arrayBuffer], { type: mimeType });
-      const uploaded = await ai.files.upload({
-        file: blob,
-        config: {
-          mimeType,
-          displayName: title,
-        },
-      });
-      uploadedRemoteName = uploaded.name;
-
-      const activeFile = await waitForFileActive(ai, uploaded);
-      if (!activeFile.uri) {
-        throw new Error("Gemini did not return a URI for the uploaded file.");
-      }
-
-      mediaPart = createPartFromUri(
-        activeFile.uri,
-        activeFile.mimeType || mimeType
-      );
-    }
-
     const prompt = [
       "You are an expert academic study assistant helping a student master their class material.",
       `Analyze this ${fileCategory} source titled "${title}".`,
@@ -226,9 +201,53 @@ export async function POST(request: Request) {
       "5) extractedText: A clean transcript, OCR text, or comprehensive factual outline of the source content.",
     ].join("\n");
 
+    let contents: Content;
+    if (fileCategory === "doc") {
+      const noteText = await fileEntry.text();
+      if (!noteText.trim()) {
+        return NextResponse.json(
+          { error: "The notes file is empty." },
+          { status: 400 }
+        );
+      }
+      contents = createUserContent(`${prompt}\n\nSource note contents:\n${noteText}`);
+    } else {
+      const arrayBuffer = await fileEntry.arrayBuffer();
+      let mediaPart: Part;
+
+      if (
+        fileCategory === "image" &&
+        fileEntry.size < INLINE_IMAGE_BYTE_LIMIT
+      ) {
+        const base64 = Buffer.from(arrayBuffer).toString("base64");
+        mediaPart = createPartFromBase64(base64, mimeType);
+      } else {
+        const blob = new Blob([arrayBuffer], { type: mimeType });
+        const uploaded = await ai.files.upload({
+          file: blob,
+          config: {
+            mimeType,
+            displayName: title,
+          },
+        });
+        uploadedRemoteName = uploaded.name;
+
+        const activeFile = await waitForFileActive(ai, uploaded);
+        if (!activeFile.uri) {
+          throw new Error("Gemini did not return a URI for the uploaded file.");
+        }
+
+        mediaPart = createPartFromUri(
+          activeFile.uri,
+          activeFile.mimeType || mimeType
+        );
+      }
+      contents = createUserContent([mediaPart, prompt]);
+    }
+
     const response = await ai.models.generateContent({
       model: "gemini-3.5-flash-lite",
-      contents: [mediaPart, prompt],
+      contents,
       config: {
         responseMimeType: "application/json",
         responseSchema: {

@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -24,6 +23,7 @@ import {
   Sparkles,
   Trash2,
   UploadCloud,
+  X,
 } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
 import { useToast } from "@/components/ToastProvider";
@@ -40,7 +40,24 @@ interface ParsedSummary {
   fallbackPlainText: string | null;
 }
 
-const ACCEPT_ATTR = "image/*,application/pdf,audio/*,video/*";
+const ACCEPT_ATTR =
+  "image/*,application/pdf,text/plain,text/markdown,.txt,.md,.markdown";
+
+type UploadStatus = "Queued" | "Processing..." | "Saved" | "Error";
+
+interface UploadQueueItem {
+  id: number;
+  file: File;
+  status: UploadStatus;
+  error?: string;
+}
+
+function getQueueFileType(file: File): "image" | "pdf" | "doc" {
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  if (file.type.startsWith("image/")) return "image";
+  if (file.type === "application/pdf" || extension === "pdf") return "pdf";
+  return "doc";
+}
 
 function parseStudySummary(raw: string | null): ParsedSummary {
   if (!raw || !raw.trim()) {
@@ -142,6 +159,13 @@ function getFileTypeMeta(fileType: string) {
         badgeClass:
           "bg-rose-50 text-rose-700 ring-rose-600/15 dark:bg-rose-950/50 dark:text-rose-300 dark:ring-rose-400/20",
       };
+    case "doc":
+      return {
+        label: "Doc",
+        icon: FileText,
+        badgeClass:
+          "bg-violet-50 text-violet-700 ring-violet-600/15 dark:bg-violet-950/50 dark:text-violet-300 dark:ring-violet-400/20",
+      };
     case "audio":
       return {
         label: "Audio",
@@ -186,6 +210,8 @@ function formatCreatedAt(iso: string): string {
 export default function UploadPage() {
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const nextUploadIdRef = useRef(0);
+  const uploadQueueRef = useRef<UploadQueueItem[]>([]);
 
   const [classes, setClasses] = useState<ClassRecord[]>([]);
   const [sources, setSources] = useState<SourceRecord[]>([]);
@@ -197,11 +223,9 @@ export default function UploadPage() {
 
   // Upload bottom sheet state
   const [uploadSheetOpen, setUploadSheetOpen] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [titleInput, setTitleInput] = useState("");
+  const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [targetClassId, setTargetClassId] = useState<string>("misc");
   const [uploading, setUploading] = useState(false);
-  const [uploadStage, setUploadStage] = useState("Preparing file...");
 
   // Summary viewer bottom sheet state
   const [viewingSource, setViewingSource] = useState<SourceRecord | null>(null);
@@ -264,18 +288,30 @@ export default function UploadPage() {
     setTargetClassId(tabId);
   };
 
-  const openUploadWithFile = useCallback(
-    (file: File | null) => {
-      triggerHaptic("medium");
-      setSelectedFile(file);
-      setTitleInput(
-        file ? file.name.replace(/\.[^/.]+$/, "").trim() || file.name : ""
-      );
-      setTargetClassId(activeTab);
-      setUploadSheetOpen(true);
-    },
-    [activeTab]
-  );
+  const updateUploadQueue = (
+    update:
+      | UploadQueueItem[]
+      | ((current: UploadQueueItem[]) => UploadQueueItem[])
+  ) => {
+    const next =
+      typeof update === "function" ? update(uploadQueueRef.current) : update;
+    uploadQueueRef.current = next;
+    setUploadQueue(next);
+  };
+
+  const makeUploadItems = (files: File[]): UploadQueueItem[] =>
+    files.map((file) => ({
+      id: nextUploadIdRef.current++,
+      file,
+      status: "Queued",
+    }));
+
+  const openUploadWithFiles = (files: File[] | null) => {
+    triggerHaptic("medium");
+    updateUploadQueue(files ? makeUploadItems(files) : []);
+    setTargetClassId(activeTab);
+    setUploadSheetOpen(true);
+  };
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -294,75 +330,99 @@ export default function UploadPage() {
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
-    const dropped = e.dataTransfer.files?.[0] ?? null;
-    if (dropped) {
-      openUploadWithFile(dropped);
+    const dropped = Array.from(e.dataTransfer.files ?? []);
+    if (dropped.length > 0) {
+      openUploadWithFiles(dropped);
     }
   };
 
   const handleUploadSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedFile) {
+    const queuedItems = uploadQueueRef.current.filter(
+      (item) => item.status === "Queued"
+    );
+    if (queuedItems.length === 0) {
       triggerHaptic("error");
-      showToast("Choose an image, PDF, audio, or video file first.", "error");
+      showToast("Choose at least one file to process.", "error");
       return;
     }
 
     setUploading(true);
-    setUploadStage("Uploading file to Gemini...");
     triggerHaptic("medium");
 
-    const stageTimer1 = window.setTimeout(() => {
-      setUploadStage("Reading content with Gemini 3.8 Flash...");
-    }, 1800);
-    const stageTimer2 = window.setTimeout(() => {
-      setUploadStage("Generating structured summary & key vocabulary...");
-    }, 4500);
+    let processedCount = 0;
+    let savedCount = 0;
+    let failedCount = 0;
 
-    try {
-      const formData = new FormData();
-      formData.append("file", selectedFile);
-      formData.append("classId", targetClassId);
-      formData.append("title", titleInput.trim() || selectedFile.name);
+    for (const queuedItem of queuedItems) {
+      const currentItem = uploadQueueRef.current.find(
+        (item) => item.id === queuedItem.id
+      );
+      if (!currentItem || currentItem.status !== "Queued") continue;
 
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        headers: await getAuthenticatedApiHeaders(),
-        body: formData,
-      });
+      processedCount += 1;
+      updateUploadQueue((current) =>
+        current.map((item) =>
+          item.id === queuedItem.id
+            ? { ...item, status: "Processing...", error: undefined }
+            : item
+        )
+      );
 
-      const payload = (await res.json().catch(() => null)) as {
-        source?: SourceRecord;
-        error?: string;
-      } | null;
+      try {
+        const formData = new FormData();
+        formData.append("file", currentItem.file);
+        formData.append("classId", targetClassId);
 
-      window.clearTimeout(stageTimer1);
-      window.clearTimeout(stageTimer2);
+        const res = await fetch("/api/upload", {
+          method: "POST",
+          headers: await getAuthenticatedApiHeaders(),
+          body: formData,
+        });
 
-      if (!res.ok || !payload?.source) {
-        setUploading(false);
-        showToast(payload?.error || "Failed to summarize file.", "error");
-        return;
+        const payload = (await res.json().catch(() => null)) as {
+          source?: SourceRecord;
+          error?: string;
+        } | null;
+
+        if (!res.ok || !payload?.source) {
+          throw new Error(payload?.error || "Failed to summarize file.");
+        }
+
+        setSources((prev) => [payload.source!, ...prev]);
+        savedCount += 1;
+        updateUploadQueue((current) =>
+          current.map((item) =>
+            item.id === queuedItem.id
+              ? { ...item, status: "Saved", error: undefined }
+              : item
+          )
+        );
+      } catch (err) {
+        failedCount += 1;
+        const message =
+          err instanceof Error ? err.message : "Network error while uploading.";
+        updateUploadQueue((current) =>
+          current.map((item) =>
+            item.id === queuedItem.id
+              ? { ...item, status: "Error", error: message }
+              : item
+          )
+        );
       }
+    }
 
-      const created = payload.source;
-      setSources((prev) => [created, ...prev]);
-      setActiveTab(created.class_id ?? "misc");
-      setUploading(false);
-      setUploadSheetOpen(false);
-      setSelectedFile(null);
-      setTitleInput("");
+    setUploading(false);
+    if (savedCount > 0) {
+      setActiveTab(targetClassId);
       triggerHaptic("upload");
-      showToast(`Saved study summary for "${created.title}"!`, "success");
-      setViewingSource(created);
-      setShowRawText(false);
-    } catch (err) {
-      window.clearTimeout(stageTimer1);
-      window.clearTimeout(stageTimer2);
-      setUploading(false);
+    }
+    if (processedCount > 0) {
       const message =
-        err instanceof Error ? err.message : "Network error while uploading.";
-      showToast(message, "error");
+        failedCount === 0
+          ? `Saved ${savedCount} ${savedCount === 1 ? "file" : "files"} successfully.`
+          : `Finished processing ${processedCount} files: ${savedCount} saved, ${failedCount} failed.`;
+      showToast(message, failedCount === 0 ? "success" : "error");
     }
   };
 
@@ -415,6 +475,9 @@ export default function UploadPage() {
     if (activeTab === "misc") return sources.filter((s) => !s.class_id);
     return sources.filter((s) => s.class_id === activeTab);
   }, [sources, activeTab]);
+  const queuedUploadCount = uploadQueue.filter(
+    (item) => item.status === "Queued"
+  ).length;
 
   const activeClassDisplay = useMemo(
     () => getClassDisplay(activeTab === "misc" ? null : activeTab, classes),
@@ -447,14 +510,14 @@ export default function UploadPage() {
             <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
               {activeSources.length} saved stud
               {activeSources.length === 1 ? "y summary" : "y summaries"} ·
-              Images, PDFs, Audio &amp; Video
+              Images, PDFs &amp; Notes
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={() => openUploadWithFile(null)}
+          onClick={() => openUploadWithFiles(null)}
           className="tactile-press inline-flex items-center gap-2 rounded-full accent-bg px-4 py-2 text-xs font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -509,12 +572,12 @@ export default function UploadPage() {
             No study summaries in {activeClassDisplay.name} yet
           </h2>
           <p className="mt-1 max-w-md text-sm text-zinc-500 dark:text-zinc-400">
-            Drop an image, PDF, lecture audio, or video here (or use the bottom
-            dock) to generate structured notes and key vocabulary with Gemini.
+            Drop images, PDFs, or notes here (or use the bottom dock) to
+            generate structured notes and key vocabulary with Gemini.
           </p>
           <button
             type="button"
-            onClick={() => openUploadWithFile(null)}
+            onClick={() => openUploadWithFiles(null)}
             className="tactile-press mt-5 inline-flex items-center gap-2 rounded-2xl accent-bg px-5 py-2.5 text-xs font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg"
           >
             <Sparkles className="h-4 w-4" />
@@ -636,12 +699,13 @@ export default function UploadPage() {
         ref={fileInputRef}
         type="file"
         accept={ACCEPT_ATTR}
+        multiple
         className="sr-only"
         onChange={(e) => {
-          const picked = e.target.files?.[0] ?? null;
+          const picked = Array.from(e.target.files ?? []);
           e.target.value = "";
-          if (picked) {
-            openUploadWithFile(picked);
+          if (picked.length > 0) {
+            openUploadWithFiles(picked);
           }
         }}
       />
@@ -727,11 +791,11 @@ export default function UploadPage() {
               <div className="min-w-0">
                 <p className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   {isDragging
-                    ? "Drop file to summarize with Gemini"
+                    ? "Drop files to summarize with Gemini"
                     : `Upload to ${activeClassDisplay.name}`}
                 </p>
                 <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Tap or drop an image, PDF, audio, or video
+                  Tap or drop images, PDFs, or notes
                 </p>
               </div>
             </div>
@@ -749,14 +813,14 @@ export default function UploadPage() {
         onClose={() => {
           if (!uploading) setUploadSheetOpen(false);
         }}
-        title="Analyze & Save Source"
-        subtitle="Gemini 3.8 Flash will extract a structured study summary and key vocabulary."
+        title="Analyze & Save Sources"
+        subtitle="Gemini will extract a structured study summary and key vocabulary for each file."
       >
         <form onSubmit={handleUploadSubmit} className="space-y-4">
           {/* File Drop / Picker */}
           <div className="space-y-1.5">
             <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-              Source File (Image, PDF, Audio, or Video)
+              Source Files (Images, PDFs, or Notes)
             </span>
             <label className="tactile-press flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-dashed border-zinc-300 bg-zinc-50 px-4 py-3.5 transition-colors hover:accent-border dark:border-zinc-700 dark:bg-zinc-900">
               <div className="flex min-w-0 items-center gap-3">
@@ -765,32 +829,32 @@ export default function UploadPage() {
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                    {selectedFile ? selectedFile.name : "Choose a file..."}
+                    {uploadQueue.length > 0
+                      ? `${uploadQueue.length} ${uploadQueue.length === 1 ? "file" : "files"} selected`
+                      : "Choose files..."}
                   </p>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    {selectedFile
-                      ? `${formatBytes(selectedFile.size)} · ${selectedFile.type || "Detected automatically"}`
-                      : "PNG, JPG, PDF, MP3, WAV, M4A, MP4, MOV"}
+                    PNG, JPG, PDF, TXT, or Markdown
                   </p>
                 </div>
               </div>
               <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-zinc-700 ring-1 ring-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:ring-zinc-700">
-                {selectedFile ? "Change" : "Select"}
+                Select
               </span>
               <input
                 type="file"
                 accept={ACCEPT_ATTR}
+                multiple
                 disabled={uploading}
                 onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  if (file) {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  if (files.length > 0) {
                     triggerHaptic("pop");
-                    setSelectedFile(file);
-                    if (!titleInput.trim()) {
-                      setTitleInput(
-                        file.name.replace(/\.[^/.]+$/, "").trim() || file.name
-                      );
-                    }
+                    updateUploadQueue((current) => [
+                      ...current,
+                      ...makeUploadItems(files),
+                    ]);
                   }
                 }}
                 className="sr-only"
@@ -798,23 +862,64 @@ export default function UploadPage() {
             </label>
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="source-title"
-              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-            >
-              Title
-            </label>
-            <input
-              id="source-title"
-              type="text"
-              disabled={uploading}
-              value={titleInput}
-              onChange={(e) => setTitleInput(e.target.value)}
-              placeholder="e.g., Week 5 Lecture Notes, Chapter 4 Slides"
-              className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
-            />
-          </div>
+          {uploadQueue.length > 0 && (
+            <ul className="max-h-64 space-y-2 overflow-y-auto" aria-label="Upload queue">
+              {uploadQueue.map((item) => {
+                const fileType = getQueueFileType(item.file);
+                const typeMeta = getFileTypeMeta(fileType);
+                const TypeIcon = typeMeta.icon;
+                return (
+                  <li
+                    key={item.id}
+                    className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2.5 dark:border-zinc-700 dark:bg-zinc-900"
+                  >
+                    <TypeIcon className="h-4 w-4 shrink-0 text-zinc-500" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                        {item.file.name}
+                      </p>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {formatBytes(item.file.size)}
+                        {item.error ? ` · ${item.error}` : ""}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ring-1 ${typeMeta.badgeClass}`}
+                    >
+                      {typeMeta.label}
+                    </span>
+                    <span
+                      className={`shrink-0 text-[11px] font-medium ${
+                        item.status === "Saved"
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : item.status === "Error"
+                            ? "text-rose-600 dark:text-rose-400"
+                            : item.status === "Processing..."
+                              ? "accent-text"
+                              : "text-zinc-500 dark:text-zinc-400"
+                      }`}
+                    >
+                      {item.status}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.file.name}`}
+                      title={`Remove ${item.file.name}`}
+                      disabled={uploading && item.status !== "Queued"}
+                      onClick={() =>
+                        updateUploadQueue((current) =>
+                          current.filter((queued) => queued.id !== item.id)
+                        )
+                      }
+                      className="tactile-press rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
           <div className="space-y-1.5">
             <label
@@ -846,7 +951,7 @@ export default function UploadPage() {
             <div className="animate-pop-in space-y-2 rounded-2xl border accent-border accent-soft-bg p-3.5 accent-border accent-soft-bg">
               <div className="flex items-center gap-2 text-xs font-semibold accent-text accent-text">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>{uploadStage}</span>
+                <span>Processing selected files sequentially...</span>
               </div>
               <div className="relative h-1.5 overflow-hidden rounded-full accent-soft-bg accent-soft-bg">
                 <div className="animate-shimmer absolute inset-y-0 left-0 w-1/2 rounded-full bg-gradient-to-r from-transparent via-[var(--accent-primary)] to-transparent via-[var(--accent-primary)]" />
@@ -857,7 +962,9 @@ export default function UploadPage() {
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              disabled={uploading || !selectedFile}
+              disabled={
+                uploading || queuedUploadCount === 0
+              }
               className="tactile-press inline-flex items-center gap-2 rounded-2xl accent-bg px-5 py-2.5 text-sm font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg disabled:opacity-50"
             >
               {uploading ? (
@@ -866,7 +973,11 @@ export default function UploadPage() {
                 <Sparkles className="h-4 w-4" />
               )}
               <span>
-                {uploading ? "Processing..." : "Generate Study Summary"}
+                {uploading
+                  ? "Processing..."
+                  : queuedUploadCount > 0
+                    ? `Process ${queuedUploadCount} ${queuedUploadCount === 1 ? "File" : "Files"}`
+                    : "No files to process"}
               </span>
             </button>
           </div>

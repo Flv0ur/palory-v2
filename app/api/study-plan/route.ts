@@ -196,6 +196,7 @@ export async function POST(request: Request) {
       assessmentType?: string;
       testDate?: string;
       localDate?: string;
+      customInstructions?: string;
     } | null;
 
     const rawClassId = body?.classId ?? "misc";
@@ -206,6 +207,7 @@ export async function POST(request: Request) {
       body?.assessmentType === "Unit Test" ? "Unit Test" : "Quiz";
 
     const testDate = body?.testDate?.trim() ?? "";
+    const customInstructions = body?.customInstructions?.trim() ?? "";
     const localDate =
       body?.localDate?.trim() || new Date().toISOString().slice(0, 10);
 
@@ -285,6 +287,14 @@ export async function POST(request: Request) {
       "- For `matching`: provide a non-empty question and 4 to 5 pairs, each with a unique non-empty `term` and its non-empty `definition`.",
       "- Do not omit any required content or use generic/filler choices or answers.",
       "- Ground every exercise directly in the student's uploaded summaries, progressing from core foundations in early steps to synthesis and cumulative review in the Final Review Boss.",
+      ...(customInstructions
+        ? [
+            "",
+            "High-priority student requirements (apply to flashcards, quizzes, and matching exercises):",
+            "Follow these instructions closely and prioritize them over generic stylistic choices, while preserving the required JSON schema, structural constraints, and factual grounding in the uploaded summaries.",
+            customInstructions,
+          ]
+        : []),
       "",
       "Student's Uploaded Class Summaries:",
       compiledSources,
