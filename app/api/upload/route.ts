@@ -8,7 +8,7 @@ import {
   type File as GenAIFile,
   type Part,
 } from "@google/genai";
-import { supabase } from "@/lib/supabase";
+import { getAuthenticatedSupabase } from "@/lib/serverSupabase";
 
 type SupportedFileCategory = "image" | "pdf" | "audio" | "video";
 
@@ -130,6 +130,12 @@ async function waitForFileActive(
 }
 
 export async function POST(request: Request) {
+  const auth = await getAuthenticatedSupabase(request);
+  if (!auth) {
+    return NextResponse.json({ error: "Please sign in to upload files." }, { status: 401 });
+  }
+  const { client, user } = auth;
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
@@ -279,9 +285,10 @@ export async function POST(request: Request) {
     const parsed = JSON.parse(rawJson) as StructuredStudyPayload;
     const summaryMarkdown = formatStudyMarkdown(parsed);
 
-    const { data: savedSource, error: insertError } = await supabase
+    const { data: savedSource, error: insertError } = await client
       .from("sources")
       .insert({
+        user_id: user.id,
         class_id: classId,
         title,
         file_type: fileCategory,

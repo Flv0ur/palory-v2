@@ -27,6 +27,7 @@ import {
   toLocalDateKey,
 } from "@/lib/classUtils";
 import { triggerHaptic } from "@/lib/haptics";
+import { getAuthenticatedApiHeaders } from "@/lib/authenticatedApi";
 import {
   supabase,
   type ClassRecord,
@@ -343,7 +344,10 @@ export default function CalendarPage() {
     try {
       const res = await fetch("/api/canvas-sync", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(await getAuthenticatedApiHeaders()),
+        },
         body: JSON.stringify({
           url: trimmed,
           classId:

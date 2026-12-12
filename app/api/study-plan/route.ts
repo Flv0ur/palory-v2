@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import {
-  supabase,
   type SourceRecord,
   type StudyActivityItem,
   type StudyPlanStep,
 } from "@/lib/supabase";
+import { getAuthenticatedSupabase } from "@/lib/serverSupabase";
 
 type AssessmentType = "Quiz" | "Unit Test";
 
@@ -176,6 +176,12 @@ function normalizeItems(rawItems: RawGeminiItem[] | undefined): StudyActivityIte
 }
 
 export async function POST(request: Request) {
+  const auth = await getAuthenticatedSupabase(request);
+  if (!auth) {
+    return NextResponse.json({ error: "Please sign in to create a study plan." }, { status: 401 });
+  }
+  const { client, user } = auth;
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
@@ -217,7 +223,7 @@ export async function POST(request: Request) {
 
     let className = "Miscellaneous";
     if (classId) {
-      const { data: clsData } = await supabase
+      const { data: clsData } = await client
         .from("classes")
         .select("name")
         .eq("id", classId)
@@ -225,7 +231,7 @@ export async function POST(request: Request) {
       if (clsData?.name) className = clsData.name;
     }
 
-    let sourcesQuery = supabase
+    let sourcesQuery = client
       .from("sources")
       .select("id, class_id, title, file_type, summary, raw_text, created_at")
       .order("created_at", { ascending: false });
@@ -394,9 +400,10 @@ export async function POST(request: Request) {
         ).toISOString()
       : null;
 
-    const { data: savedPlan, error: insertError } = await supabase
+    const { data: savedPlan, error: insertError } = await client
       .from("study_plans")
       .insert({
+        user_id: user.id,
         class_id: classId,
         title: planTitle,
         test_date: testDateIso,

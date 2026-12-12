@@ -29,6 +29,7 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { useToast } from "@/components/ToastProvider";
 import { MISC_CATEGORY, getClassDisplay } from "@/lib/classUtils";
 import { triggerHaptic } from "@/lib/haptics";
+import { getAuthenticatedApiHeaders } from "@/lib/authenticatedApi";
 import { supabase, type ClassRecord, type SourceRecord } from "@/lib/supabase";
 
 interface ParsedSummary {
@@ -326,6 +327,7 @@ export default function UploadPage() {
 
       const res = await fetch("/api/upload", {
         method: "POST",
+        headers: await getAuthenticatedApiHeaders(),
         body: formData,
       });
 

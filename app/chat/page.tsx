@@ -20,6 +20,7 @@ import {
 import { useToast } from "@/components/ToastProvider";
 import { toLocalDateKey } from "@/lib/classUtils";
 import { triggerHaptic } from "@/lib/haptics";
+import { getAuthenticatedApiHeaders } from "@/lib/authenticatedApi";
 
 interface AddedEventItem {
   id: string;
@@ -96,7 +97,10 @@ export default function ChatPage() {
       const now = new Date();
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(await getAuthenticatedApiHeaders()),
+        },
         body: JSON.stringify({
           messages: nextHistory.map((m) => ({
             role: m.role,

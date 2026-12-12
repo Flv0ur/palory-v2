@@ -36,6 +36,7 @@ import {
   toLocalDateKey,
 } from "@/lib/classUtils";
 import { triggerHaptic } from "@/lib/haptics";
+import { getAuthenticatedApiHeaders } from "@/lib/authenticatedApi";
 import {
   supabase,
   type ClassRecord,
@@ -497,7 +498,10 @@ export default function StudyPage() {
     try {
       const res = await fetch("/api/study-plan", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(await getAuthenticatedApiHeaders()),
+        },
         body: JSON.stringify({
           classId: genClassId,
           assessmentType: genAssessmentType,

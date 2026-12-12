@@ -7,7 +7,8 @@ import {
   type FunctionDeclaration,
   type Part,
 } from "@google/genai";
-import { supabase, type ClassRecord, type EventRecord } from "@/lib/supabase";
+import { type ClassRecord, type EventRecord } from "@/lib/supabase";
+import { getAuthenticatedSupabase } from "@/lib/serverSupabase";
 
 interface ChatMessageInput {
   role: "user" | "assistant";
@@ -331,6 +332,12 @@ const searchClassSourcesDeclaration: FunctionDeclaration = {
 };
 
 export async function POST(request: Request) {
+  const auth = await getAuthenticatedSupabase(request);
+  if (!auth) {
+    return NextResponse.json({ error: "Please sign in to use chat." }, { status: 401 });
+  }
+  const { client, user } = auth;
+
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
@@ -363,7 +370,7 @@ export async function POST(request: Request) {
         ? body.localDate.trim()
         : new Date().toISOString().slice(0, 10);
 
-    const { data: classesData } = await supabase
+    const { data: classesData } = await client
       .from("classes")
       .select("*")
       .order("created_at", { ascending: true });
@@ -498,9 +505,9 @@ export async function POST(request: Request) {
             continue;
           }
 
-          const { data: inserted, error: insertError } = await supabase
+          const { data: inserted, error: insertError } = await client
             .from("events")
-            .insert(rowsToInsert)
+            .insert(rowsToInsert.map((row) => ({ ...row, user_id: user.id })))
             .select();
 
           if (insertError) {
@@ -566,7 +573,7 @@ export async function POST(request: Request) {
 
           searchedClasses.push(resolvedLabel);
 
-          let dbQuery = supabase
+          let dbQuery = client
             .from("sources")
             .select("id, class_id, title, file_type, summary, raw_text, created_at")
             .order("created_at", { ascending: false })

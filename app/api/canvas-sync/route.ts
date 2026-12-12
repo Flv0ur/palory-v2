@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import ICAL from "ical.js";
-import { supabase } from "@/lib/supabase";
+import { getAuthenticatedSupabase } from "@/lib/serverSupabase";
 
 interface ParsedAssignment {
   title: string;
@@ -44,6 +44,12 @@ function normalizeKey(title: string, dueDateIso: string | null): string {
 
 export async function POST(request: Request) {
   try {
+    const auth = await getAuthenticatedSupabase(request);
+    if (!auth) {
+      return NextResponse.json({ error: "Please sign in to sync Canvas." }, { status: 401 });
+    }
+    const { client, user } = auth;
+
     const body = (await request.json().catch(() => null)) as {
       url?: string;
       classId?: string | null;
@@ -165,8 +171,8 @@ export async function POST(request: Request) {
 
     const [{ data: classesData, error: classesError }, { data: existingTasks, error: tasksError }] =
       await Promise.all([
-        supabase.from("classes").select("id, name"),
-        supabase.from("tasks").select("title, due_date"),
+        client.from("classes").select("id, name"),
+        client.from("tasks").select("title, due_date"),
       ]);
 
     if (classesError) {
@@ -210,6 +216,7 @@ export async function POST(request: Request) {
 
     const rowsToInsert: {
       title: string;
+      user_id: string;
       due_date: string | null;
       class_id: string | null;
       completed: boolean;
@@ -227,6 +234,7 @@ export async function POST(request: Request) {
 
       rowsToInsert.push({
         title: item.title,
+        user_id: user.id,
         due_date: item.dueDateIso,
         class_id: resolveClassId(item.matchedCourseTag),
         completed: false,
@@ -242,7 +250,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const { data: insertedTasks, error: insertError } = await supabase
+    const { data: insertedTasks, error: insertError } = await client
       .from("tasks")
       .insert(rowsToInsert)
       .select();

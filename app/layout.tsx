@@ -3,7 +3,10 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { BottomDock } from "@/components/BottomDock";
 import { ToastProvider } from "@/components/ToastProvider";
 import { ContextMenuProvider } from "@/components/ContextMenu";
+import { AuthGate } from "@/components/AuthGate";
 import "./globals.css";
+
+export const instant = false;
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -30,14 +33,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full bg-zinc-50/40 font-sans text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
         <ToastProvider>
           <ContextMenuProvider>
-            <div className="flex min-h-screen flex-col">
-              <BottomDock />
-              <main className="min-w-0 flex-1 pb-44 sm:pb-40">
-                <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 md:px-8 md:py-7">
-                  {children}
-                </div>
-              </main>
-            </div>
+            <AuthGate>
+              <div className="flex min-h-screen flex-col">
+                <BottomDock />
+                <main className="min-w-0 flex-1 pb-44 sm:pb-40">
+                  <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 md:px-8 md:py-7">
+                    {children}
+                  </div>
+                </main>
+              </div>
+            </AuthGate>
           </ContextMenuProvider>
         </ToastProvider>
       </body>
