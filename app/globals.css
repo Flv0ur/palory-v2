@@ -3,6 +3,8 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  --ease-spring: cubic-bezier(0.22, 1.35, 0.36, 1);
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @theme inline {
@@ -14,13 +16,206 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: #09090b;
+    --foreground: #f4f4f5;
   }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheetUp {
+  0% {
+    opacity: 0;
+    transform: translateY(36px) scale(0.96);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.965);
+    filter: blur(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes checkPop {
+  0% {
+    transform: scale(0.55) rotate(-10deg);
+  }
+  55% {
+    transform: scale(1.24) rotate(4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes rippleBurst {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.35);
+  }
+}
+
+@keyframes shimmerSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes floatPulse {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.02);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 200ms var(--ease-smooth) both;
+}
+
+.animate-sheet-up {
+  animation: sheetUp 360ms var(--ease-smooth) both;
+}
+
+.animate-toast-in {
+  animation: toastIn 320ms var(--ease-spring) both;
+}
+
+.animate-pop-in {
+  animation: popIn 320ms var(--ease-smooth) both;
+}
+
+.animate-check-pop {
+  animation: checkPop 340ms var(--ease-spring) both;
+}
+
+.animate-ripple-burst {
+  animation: rippleBurst 480ms var(--ease-smooth) forwards;
+}
+
+.animate-shimmer {
+  animation: shimmerSlide 1.5s ease-in-out infinite;
+}
+
+.animate-float-pulse {
+  animation: floatPulse 1.8s ease-in-out infinite;
+}
+
+.tactile-press {
+  transition:
+    transform 210ms var(--ease-spring),
+    background-color 170ms ease,
+    border-color 170ms ease,
+    color 170ms ease,
+    box-shadow 200ms ease,
+    opacity 170ms ease;
+  will-change: transform;
+}
+
+.tactile-press:hover {
+  transform: translateY(-1px);
+}
+
+.tactile-press:active {
+  transform: scale(0.935) translateY(1px);
+  transition-duration: 90ms;
+}
+
+.tactile-card {
+  transition:
+    transform 240ms var(--ease-spring),
+    border-color 180ms ease,
+    box-shadow 220ms ease,
+    background-color 180ms ease;
+  will-change: transform;
+}
+
+.tactile-card:hover {
+  transform: translateY(-2px);
+}
+
+.tactile-card:active {
+  transform: scale(0.985);
+  transition-duration: 100ms;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-sheet-up,
+  .animate-toast-in,
+  .animate-pop-in,
+  .animate-check-pop,
+  .animate-ripple-burst,
+  .animate-shimmer,
+  .animate-float-pulse {
+    animation: none;
+  }
+  .tactile-press:hover,
+  .tactile-press:active,
+  .tactile-card:hover,
+  .tactile-card:active {
+    transform: none;
+  }
 }
