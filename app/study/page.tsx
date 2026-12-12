@@ -855,7 +855,7 @@ export default function StudyPage() {
             triggerHaptic("selection");
             setGenClassId(e.target.value);
           }}
-          className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+          className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
         >
           {classes.map((cls) => (
             <option key={cls.id} value={cls.id}>
@@ -901,7 +901,7 @@ export default function StudyPage() {
                 }}
                 className={`tactile-press rounded-xl py-2 text-xs font-semibold transition-all ${
                   active
-                    ? "bg-white text-indigo-700 shadow-xs dark:bg-zinc-800 dark:text-indigo-300"
+                    ? "bg-white accent-text shadow-xs dark:bg-zinc-800 accent-text"
                     : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                 }`}
               >
@@ -929,20 +929,20 @@ export default function StudyPage() {
             triggerHaptic("selection");
             setGenTestDate(e.target.value);
           }}
-          className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+          className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
         />
       </div>
 
       {generating && (
-        <div className="animate-pop-in space-y-2 rounded-2xl border border-indigo-200/70 bg-indigo-50/70 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/40">
-          <div className="flex items-center gap-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+        <div className="animate-pop-in space-y-2 rounded-2xl border accent-border accent-soft-bg p-3.5 accent-border accent-soft-bg">
+          <div className="flex items-center gap-2 text-xs font-semibold accent-text accent-text">
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>
               Building 7-10 progressive lessons with 8-10 exercises each...
             </span>
           </div>
-          <div className="relative h-1.5 overflow-hidden rounded-full bg-indigo-200/70 dark:bg-indigo-900">
-            <div className="animate-shimmer absolute inset-y-0 left-0 w-1/2 rounded-full bg-gradient-to-r from-transparent via-indigo-600 to-transparent dark:via-indigo-400" />
+          <div className="relative h-1.5 overflow-hidden rounded-full accent-soft-bg accent-soft-bg">
+            <div className="animate-shimmer absolute inset-y-0 left-0 w-1/2 rounded-full bg-gradient-to-r from-transparent via-[var(--accent-primary)] to-transparent via-[var(--accent-primary)]" />
           </div>
         </div>
       )}
@@ -950,7 +950,7 @@ export default function StudyPage() {
       <button
         type="submit"
         disabled={generating}
-        className="tactile-press flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60"
+        className="tactile-press flex w-full items-center justify-center gap-2 rounded-2xl accent-bg px-5 py-3 text-sm font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg disabled:opacity-60"
       >
         {generating ? (
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -1002,7 +1002,7 @@ export default function StudyPage() {
               triggerHaptic("light");
               setGeneratorSheetOpen(true);
             }}
-            className="tactile-press inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500"
+            className="tactile-press inline-flex items-center gap-1.5 rounded-full accent-bg px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>New Path</span>
@@ -1013,7 +1013,7 @@ export default function StudyPage() {
       {/* Main Content */}
       {loading ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-zinc-200/70 bg-white/80 py-16 dark:border-zinc-800 dark:bg-zinc-900/50">
-          <Loader2 className="h-6 w-6 animate-spin text-indigo-500" />
+          <Loader2 className="h-6 w-6 animate-spin accent-text" />
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
             Loading your study paths...
           </p>
@@ -1021,7 +1021,7 @@ export default function StudyPage() {
       ) : !activePlan ? (
         <div className="animate-pop-in mx-auto max-w-lg rounded-3xl border border-zinc-200/85 bg-white p-6 shadow-xs sm:p-8 dark:border-zinc-800 dark:bg-zinc-900/80">
           <div className="mb-5 flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-hover)] text-white shadow-sm accent-shadow">
               <Trophy className="h-5 w-5" />
             </div>
             <div>
@@ -1056,7 +1056,7 @@ export default function StudyPage() {
                     {activeClassDisplay.name}
                   </span>
                   {activePlan.test_date && (
-                    <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                    <span className="rounded-full accent-soft-bg px-2.5 py-0.5 text-[11px] font-semibold accent-text accent-soft-bg accent-text">
                       {formatTestCountdown(activePlan.test_date, todayDate)}
                     </span>
                   )}
@@ -1181,7 +1181,7 @@ export default function StudyPage() {
                       className={`tactile-press mt-2.5 max-w-[210px] rounded-2xl border px-3.5 py-2 text-center shadow-2xs ${
                         isLocked
                           ? "border-zinc-200/70 bg-zinc-50/70 text-zinc-400 dark:border-zinc-800/70 dark:bg-zinc-900/40 dark:text-zinc-500"
-                          : "border-zinc-200/90 bg-white text-zinc-800 hover:border-indigo-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                          : "border-zinc-200/90 bg-white text-zinc-800 hover:accent-border dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
                       }`}
                     >
                       <p className="text-[10px] font-semibold tracking-wide text-zinc-400 uppercase dark:text-zinc-500">
@@ -1234,7 +1234,7 @@ export default function StudyPage() {
                 <Flag className="h-7 w-7" />
               </div>
               <div className="mt-2.5 rounded-2xl border border-zinc-200/80 bg-white px-4 py-2 text-center shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
-                <p className="text-[10px] font-semibold tracking-wide text-indigo-600 uppercase dark:text-indigo-400">
+                <p className="text-[10px] font-semibold tracking-wide accent-text uppercase accent-text">
                   Goal
                 </p>
                 <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
@@ -1295,7 +1295,7 @@ export default function StudyPage() {
                 triggerHaptic("light");
                 setGeneratorSheetOpen(true);
               }}
-              className="tactile-press inline-flex shrink-0 items-center gap-1.5 rounded-2xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500"
+              className="tactile-press inline-flex shrink-0 items-center gap-1.5 rounded-2xl accent-bg px-3.5 py-2 text-xs font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>New Path</span>
@@ -1362,7 +1362,7 @@ export default function StudyPage() {
                 className="mt-4 h-3 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"
               >
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-400 transition-[width] duration-500 ease-[cubic-bezier(0.22,1.35,0.36,1)]"
+                  className="h-full rounded-full bg-gradient-to-r from-[var(--accent-primary)] via-[var(--accent-primary)] to-emerald-400 transition-[width] duration-500 ease-[cubic-bezier(0.22,1.35,0.36,1)]"
                   style={{
                     width: `${
                       sessionFinished
@@ -1409,12 +1409,12 @@ export default function StudyPage() {
                       Accuracy
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-900 dark:bg-indigo-950/40">
-                    <Clock className="mx-auto h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-                    <p className="mt-2 text-xl font-black text-indigo-700 dark:text-indigo-300">
+                  <div className="rounded-2xl border accent-border accent-soft-bg p-3 accent-border accent-soft-bg">
+                    <Clock className="mx-auto h-5 w-5 accent-text accent-text" />
+                    <p className="mt-2 text-xl font-black accent-text accent-text">
                       {formatElapsedTime(elapsedSeconds)}
                     </p>
-                    <p className="mt-1 text-[10px] font-bold text-indigo-700/70 dark:text-indigo-300/70">
+                    <p className="mt-1 text-[10px] font-bold accent-text accent-text">
                       Time Taken
                     </p>
                   </div>
@@ -1435,7 +1435,7 @@ export default function StudyPage() {
                       triggerHaptic("pop");
                       setSessionDayIndex(null);
                     }}
-                    className="tactile-press inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-bold text-white shadow-md shadow-indigo-600/25 hover:bg-indigo-500"
+                    className="tactile-press inline-flex w-full items-center justify-center gap-2 rounded-2xl accent-bg px-5 py-3.5 text-sm font-bold text-white shadow-md accent-shadow hover:accent-hover-bg"
                   >
                     <ArrowRight className="h-4 w-4" />
                     <span>Back to Study Path</span>
@@ -1445,7 +1445,7 @@ export default function StudyPage() {
             ) : currentItem?.type === "flashcard" ? (
               <div key={`${itemIndex}-${currentItem.question}`} className="animate-pop-in w-full max-w-2xl">
                 <div className="mb-4 flex justify-center">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                  <span className="inline-flex items-center gap-2 rounded-full accent-soft-bg px-3 py-1.5 text-xs font-bold accent-text accent-soft-bg accent-text">
                     <RotateCw className="h-3.5 w-3.5" />
                     Flashcard
                   </span>
@@ -1460,7 +1460,7 @@ export default function StudyPage() {
                   className={`tactile-card flex min-h-[min(52vh,380px)] w-full flex-col items-center justify-center rounded-[2rem] border p-8 text-center shadow-xl ${
                     flipped
                       ? "border-emerald-300 bg-gradient-to-br from-emerald-50 to-white dark:border-emerald-800 dark:from-emerald-950/50 dark:to-zinc-900"
-                      : "border-zinc-200 bg-white hover:border-indigo-300 dark:border-zinc-800 dark:bg-zinc-900"
+                      : "border-zinc-200 bg-white hover:accent-border dark:border-zinc-800 dark:bg-zinc-900"
                   }`}
                 >
                   <span className="text-[11px] font-extrabold tracking-[0.2em] text-zinc-400 uppercase">
@@ -1477,7 +1477,7 @@ export default function StudyPage() {
             ) : currentItem?.type === "multiple_choice" ? (
               <div key={`${itemIndex}-${currentItem.question}`} className="animate-pop-in w-full max-w-2xl">
                 <div className="mb-5 flex justify-center">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+                  <span className="inline-flex items-center gap-2 rounded-full accent-soft-bg px-3 py-1.5 text-xs font-bold accent-text accent-soft-bg accent-text">
                     <Sparkles className="h-3.5 w-3.5" />
                     Multiple Choice
                   </span>
@@ -1497,8 +1497,8 @@ export default function StudyPage() {
                       : isWrongSelection
                         ? "border-rose-500 bg-rose-50 text-rose-900 ring-2 ring-rose-500/20 dark:bg-rose-950/50 dark:text-rose-100"
                         : isSelected
-                          ? "border-indigo-500 bg-indigo-50 text-indigo-900 ring-2 ring-indigo-500/20 dark:bg-indigo-950/50 dark:text-indigo-100"
-                          : "border-zinc-200 bg-white text-zinc-800 hover:border-indigo-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200";
+                          ? "accent-strong-border accent-soft-bg accent-text ring-2 accent-ring accent-soft-bg accent-text"
+                          : "border-zinc-200 bg-white text-zinc-800 hover:accent-border dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200";
                     return (
                       <button
                         key={`${option}-${optionIndex}`}
@@ -1528,7 +1528,7 @@ export default function StudyPage() {
                 className="animate-pop-in w-full max-w-3xl"
               >
                 <div className="mb-5 text-center">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+                  <span className="inline-flex items-center gap-2 rounded-full accent-soft-bg px-3 py-1.5 text-xs font-bold accent-text accent-soft-bg accent-text">
                     <Layers className="h-3.5 w-3.5" />
                     Matching · {matchedPairIndexes.length}/{currentItem.pairs.length}
                   </span>
@@ -1557,8 +1557,8 @@ export default function StudyPage() {
                         : isWrong
                           ? "animate-check-pop border-rose-500 bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
                           : isSelected
-                            ? "border-indigo-500 bg-indigo-50 text-indigo-800 ring-2 ring-indigo-500/20 dark:bg-indigo-950/50 dark:text-indigo-200"
-                            : "border-zinc-200 bg-white text-zinc-800 hover:border-indigo-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200";
+                            ? "accent-strong-border accent-soft-bg accent-text ring-2 accent-ring accent-soft-bg accent-text"
+                            : "border-zinc-200 bg-white text-zinc-800 hover:accent-border dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200";
                       return (
                         <button
                           key={card.pairIndex}
@@ -1588,7 +1588,7 @@ export default function StudyPage() {
                         ? "border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
                         : isWrong
                           ? "animate-check-pop border-rose-500 bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
-                          : "border-zinc-200 bg-white text-zinc-800 hover:border-indigo-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200";
+                          : "border-zinc-200 bg-white text-zinc-800 hover:accent-border dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200";
                       return (
                         <button
                           key={card.pairIndex}
@@ -1615,7 +1615,7 @@ export default function StudyPage() {
                       type="button"
                       disabled={savingProgress}
                       onClick={() => handleAdvanceItem(0)}
-                      className="tactile-press mt-5 w-full rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-bold text-white disabled:opacity-60"
+                      className="tactile-press mt-5 w-full rounded-2xl accent-bg px-5 py-3.5 text-sm font-bold text-white disabled:opacity-60"
                     >
                       {savingProgress ? "Saving progress..." : "Retry saving completion"}
                     </button>
@@ -1634,7 +1634,7 @@ export default function StudyPage() {
                       triggerHaptic("pop");
                       setFlipped(true);
                     }}
-                    className="tactile-press flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-indigo-500"
+                    className="tactile-press flex w-full items-center justify-center gap-2 rounded-2xl accent-bg px-5 py-3.5 text-sm font-bold text-white hover:accent-hover-bg"
                   >
                     <RotateCw className="h-4 w-4" />
                     Flip to reveal
@@ -1714,7 +1714,7 @@ export default function StudyPage() {
                         )
                       }
                       disabled={savingProgress}
-                      className="tactile-press flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-500 disabled:opacity-60"
+                      className="tactile-press flex w-full items-center justify-center gap-2 rounded-2xl accent-bg px-5 py-3.5 text-sm font-bold text-white shadow-sm hover:accent-hover-bg disabled:opacity-60"
                     >
                       {savingProgress ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -1733,7 +1733,7 @@ export default function StudyPage() {
                     type="button"
                     disabled={selectedOption === null}
                     onClick={handleCheckAnswer}
-                    className="tactile-press flex w-full items-center justify-center rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-45"
+                    className="tactile-press flex w-full items-center justify-center rounded-2xl accent-bg px-5 py-3.5 text-sm font-bold text-white shadow-sm hover:accent-hover-bg disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     Check
                   </button>

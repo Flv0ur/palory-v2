@@ -203,7 +203,7 @@ export default function ChatPage() {
       {messages.length === 0 ? (
         <div className="animate-pop-in space-y-5 rounded-3xl border border-zinc-200/80 bg-white/80 p-6 shadow-xs sm:p-8 dark:border-zinc-800 dark:bg-zinc-900/60">
           <div className="flex items-start gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-hover)] text-white shadow-sm accent-shadow">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
@@ -228,7 +228,7 @@ export default function ChatPage() {
                   type="button"
                   style={{ animationDelay: `${idx * 55}ms` }}
                   onClick={() => sendMessage(prompt)}
-                  className="animate-pop-in tactile-press rounded-2xl border border-zinc-200/90 bg-zinc-50/80 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300"
+                  className="animate-pop-in tactile-press rounded-2xl border border-zinc-200/90 bg-zinc-50/80 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-700 hover:accent-border hover:accent-soft-bg hover:accent-text dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300 hover:accent-strong-border hover:accent-soft-bg hover:accent-text"
                 >
                   {prompt}
                 </button>
@@ -265,7 +265,7 @@ export default function ChatPage() {
                   {!isUser &&
                     msg.searchedClasses &&
                     msg.searchedClasses.length > 0 && (
-                      <div className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/70 bg-indigo-50/80 px-3 py-1 text-[11px] font-medium text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-300">
+                      <div className="inline-flex items-center gap-1.5 rounded-full border accent-border accent-soft-bg px-3 py-1 text-[11px] font-medium accent-text accent-border accent-soft-bg accent-text">
                         <BookOpen className="h-3 w-3" />
                         <span>
                           Searched sources: {msg.searchedClasses.join(", ")}
@@ -277,7 +277,7 @@ export default function ChatPage() {
                   <div
                     className={`rounded-3xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap shadow-2xs ${
                       isUser
-                        ? "rounded-br-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-indigo-600/20"
+                        ? "rounded-br-lg bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-hover)] text-white accent-shadow"
                         : "rounded-bl-lg border border-zinc-200/85 bg-white text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900/85 dark:text-zinc-100"
                     }`}
                   >
@@ -326,7 +326,7 @@ export default function ChatPage() {
             <div className="animate-pop-in flex justify-start">
               <div className="relative overflow-hidden rounded-3xl rounded-bl-lg border border-zinc-200/80 bg-white px-4 py-3 text-xs font-medium text-zinc-500 shadow-2xs dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400">
                 <div className="flex items-center gap-2">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-500" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin accent-text" />
                   <span>Thinking &amp; checking tools...</span>
                 </div>
               </div>
@@ -350,14 +350,14 @@ export default function ChatPage() {
             onKeyDown={handleKeyDown}
             disabled={sending}
             placeholder="Message Palory... (e.g. 'soccer practice every Tuesday until May 15')"
-            className="max-h-32 min-h-[42px] flex-1 resize-none rounded-2xl border border-zinc-200/80 bg-zinc-50 px-3.5 py-2.5 text-sm text-black placeholder:text-zinc-500 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+            className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-zinc-200/80 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
           />
 
           <button
             type="submit"
             disabled={sending || !input.trim()}
             aria-label="Send message"
-            className="tactile-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-45"
+            className="tactile-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl accent-bg text-white shadow-sm accent-shadow hover:accent-hover-bg disabled:opacity-45"
           >
             {sending ? (
               <Loader2 className="h-4 w-4 animate-spin" />

@@ -69,7 +69,7 @@ export function BottomDock() {
             onClick={() => triggerHaptic("selection")}
             className="tactile-press flex items-center gap-2.5"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 via-violet-600 to-purple-800 text-white shadow-sm shadow-violet-500/30 ring-1 ring-white/20">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--accent-primary)] via-[var(--accent-primary)] to-[var(--accent-hover)] text-white shadow-sm accent-shadow ring-1 ring-white/20">
               <span className="text-[20px] font-semibold leading-none">
                 P
               </span>
@@ -95,7 +95,7 @@ export function BottomDock() {
             }
             className={`tactile-press inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
               soundOn
-                ? "border-indigo-500/30 bg-indigo-50 text-indigo-700 dark:border-indigo-400/30 dark:bg-indigo-950/60 dark:text-indigo-300"
+                ? "accent-border accent-soft-bg accent-text accent-border accent-soft-bg accent-text"
                 : "border-zinc-200 bg-zinc-50 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800"
             }`}
           >
@@ -120,7 +120,7 @@ export function BottomDock() {
           {/* Animated sliding active pill */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-1.5 bottom-1.5 left-1.5 rounded-xl bg-gradient-to-b from-indigo-500/18 to-violet-500/12 shadow-xs ring-1 ring-indigo-500/30 transition-transform duration-350 ease-[cubic-bezier(0.22,1.35,0.36,1)] dark:from-indigo-500/28 dark:to-violet-500/18 dark:ring-indigo-400/35"
+            className="pointer-events-none absolute top-1.5 bottom-1.5 left-1.5 rounded-xl bg-gradient-to-b from-[var(--accent-soft-bg)] to-[var(--accent-soft-bg)] shadow-xs ring-1 accent-ring transition-transform duration-350 ease-[cubic-bezier(0.22,1.35,0.36,1)] from-[var(--accent-soft-bg)] to-[var(--accent-soft-bg)] accent-ring"
             style={{
               width: "calc((100% - 12px) / 5)",
               transform: `translateX(${activeIndex * 100}%)`,
@@ -138,14 +138,14 @@ export function BottomDock() {
                 aria-current={active ? "page" : undefined}
                 className={`tactile-press group relative z-10 flex flex-col items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-medium transition-colors duration-200 sm:flex-row sm:gap-2 sm:py-2.5 sm:text-xs ${
                   active
-                    ? "text-indigo-700 dark:text-indigo-300"
+                    ? "accent-text accent-text"
                     : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
                 }`}
               >
                 <Icon
                   className={`h-4.5 w-4.5 transition-transform duration-350 ease-[cubic-bezier(0.22,1.35,0.36,1)] ${
                     active
-                      ? "-translate-y-0.5 scale-115 text-indigo-600 sm:translate-y-0 dark:text-indigo-400"
+                      ? "-translate-y-0.5 scale-115 accent-text sm:translate-y-0 accent-text"
                       : "group-hover:-translate-y-0.5 group-hover:scale-105"
                   }`}
                   strokeWidth={active ? 2.25 : 1.85}

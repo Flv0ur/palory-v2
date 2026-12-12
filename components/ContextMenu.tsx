@@ -1,9 +1,7 @@
 "use client";
 
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useRef,
   useState,
@@ -16,11 +14,13 @@ import {
   ArrowLeft,
   ArrowRight,
   CalendarDays,
+  Check,
   CheckSquare,
   Clipboard,
   Copy,
   GraduationCap,
   RefreshCw,
+  Trash2,
   Volume2,
   VolumeX,
   type LucideIcon,
@@ -31,14 +31,27 @@ import {
   setTactileSoundEnabled,
   triggerHaptic,
 } from "@/lib/haptics";
+import { supabase, type ClassRecord } from "@/lib/supabase";
 
-export interface ContextMenuItem {
+interface ContextMenuItem {
   label: string;
   icon?: LucideIcon;
   onSelect: () => void;
   danger?: boolean;
   disabled?: boolean;
   separatorBefore?: boolean;
+  color?: string;
+  selected?: boolean;
+}
+
+type DataTable = "tasks" | "events";
+
+interface DataUpdatedDetail {
+  table: DataTable;
+  id: string;
+  class_id?: string | null;
+  completed?: boolean;
+  deleted?: boolean;
 }
 
 interface MenuState {
@@ -48,19 +61,37 @@ interface MenuState {
   title?: string;
 }
 
-interface ContextMenuContextValue {
-  openMenu: (
-    x: number,
-    y: number,
-    items: ContextMenuItem[],
-    title?: string
-  ) => void;
-  closeMenu: () => void;
+const SOUND_CHANGE_EVENT = "palory:tactile-sound-change";
+const DATA_UPDATED_EVENT = "palory:data-updated";
+
+function dispatchDataUpdated(detail: DataUpdatedDetail) {
+  window.dispatchEvent(new CustomEvent(DATA_UPDATED_EVENT, { detail }));
 }
 
-const ContextMenuContext = createContext<ContextMenuContextValue | null>(null);
+export function triggerGlobalContextMenu(target: HTMLElement) {
+  const bounds = target.getBoundingClientRect();
+  target.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: bounds.left,
+      clientY: bounds.bottom,
+    })
+  );
+}
 
-const SOUND_CHANGE_EVENT = "palory:tactile-sound-change";
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (
+    error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return "Unexpected error.";
+}
 
 function subscribeSoundStore(callback: () => void) {
   window.addEventListener("storage", callback);
@@ -99,15 +130,45 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
     () => false
   );
   const menuRef = useRef<HTMLDivElement>(null);
+  const contextMenuRequestRef = useRef(0);
 
   const closeMenu = useCallback(() => setMenu(null), []);
 
-  const openMenu = useCallback(
-    (x: number, y: number, items: ContextMenuItem[], title?: string) => {
-      triggerHaptic("selection");
-      setMenu({ x, y, items, title });
+  const moveToClass = useCallback(
+    async (
+      table: DataTable,
+      id: string,
+      previousClassId: string | null,
+      nextClassId: string | null,
+      className: string
+    ) => {
+      if (previousClassId === nextClassId) return;
+
+      dispatchDataUpdated({ table, id, class_id: nextClassId });
+      try {
+        const result =
+          table === "tasks"
+            ? await supabase
+                .from("tasks")
+                .update({ class_id: nextClassId })
+                .eq("id", id)
+            : await supabase
+                .from("events")
+                .update({ class_id: nextClassId })
+                .eq("id", id);
+        if (result.error) throw result.error;
+      } catch (error) {
+        dispatchDataUpdated({ table, id, class_id: previousClassId });
+        showToast(
+          `Could not move item: ${getErrorMessage(error)}`,
+          "error"
+        );
+        return;
+      }
+
+      showToast(`Moved to ${className}`, "success");
     },
-    []
+    [showToast]
   );
 
   useEffect(() => {
@@ -155,22 +216,152 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   }, [menu, closeMenu]);
 
   useEffect(() => {
-    const handleContextMenu = (event: MouseEvent) => {
-      const target = event.target as HTMLElement;
+    const handleContextMenu = async (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const requestId = ++contextMenuRequestRef.current;
       if (
-        target.closest("input, textarea, [contenteditable='true'], [data-native-context-menu]")
+        target?.closest(
+          "input, textarea, [contenteditable='true'], [data-native-context-menu]"
+        )
       ) {
         return;
       }
 
       event.preventDefault();
+      setMenu(null);
+      const taskCard = target?.closest<HTMLElement>("[data-task-id]") ?? null;
+      const eventCard = target?.closest<HTMLElement>("[data-event-id]") ?? null;
+      const card = taskCard ?? eventCard;
+      const table: DataTable | null = taskCard
+        ? "tasks"
+        : eventCard
+          ? "events"
+          : null;
+      const itemId =
+        taskCard?.dataset.taskId ?? eventCard?.dataset.eventId ?? null;
+      const currentClassId = card?.dataset.classId || null;
+      const items: ContextMenuItem[] = [];
+
+      if (table && itemId) {
+        let classes: ClassRecord[] = [];
+        try {
+          const { data, error } = await supabase
+            .from("classes")
+            .select("id, name, color, created_at")
+            .order("created_at", { ascending: true });
+          if (error) throw error;
+          classes = (data as ClassRecord[]) ?? [];
+        } catch (error) {
+          showToast(
+            `Could not load classes: ${getErrorMessage(error)}`,
+            "error"
+          );
+        }
+        if (requestId !== contextMenuRequestRef.current) return;
+
+        items.push({
+          label: "Miscellaneous",
+          color: "#64748b",
+          selected: currentClassId === null,
+          onSelect: () =>
+            void moveToClass(table, itemId, currentClassId, null, "Miscellaneous"),
+        });
+        items.push(
+          ...classes.map((cls) => ({
+            label: cls.name,
+            color: cls.color || "#6366f1",
+            selected: currentClassId === cls.id,
+            onSelect: () =>
+              void moveToClass(table, itemId, currentClassId, cls.id, cls.name),
+          }))
+        );
+
+        if (taskCard) {
+          const taskTitle = taskCard.dataset.taskTitle ?? "Task";
+          const wasCompleted = taskCard.dataset.taskCompleted === "true";
+          items.push(
+            {
+              label: wasCompleted ? "Mark incomplete" : "Mark complete",
+              icon: CheckSquare,
+              separatorBefore: true,
+              onSelect: () => {
+                const completed = !wasCompleted;
+                dispatchDataUpdated({
+                  table: "tasks",
+                  id: itemId,
+                  completed,
+                });
+                void (async () => {
+                  try {
+                    const { error } = await supabase
+                      .from("tasks")
+                      .update({ completed })
+                      .eq("id", itemId);
+                    if (error) throw error;
+                  } catch (error) {
+                    dispatchDataUpdated({
+                      table: "tasks",
+                      id: itemId,
+                      completed: wasCompleted,
+                    });
+                    showToast(
+                      `Could not update task: ${getErrorMessage(error)}`,
+                      "error"
+                    );
+                  }
+                })();
+              },
+            },
+            {
+              label: "Copy task title",
+              icon: Clipboard,
+              onSelect: async () => {
+                const copied = await copyText(taskTitle);
+                showToast(
+                  copied ? "Task title copied" : "Could not copy task title",
+                  copied ? "success" : "error"
+                );
+              },
+            },
+            {
+              label: "Delete task",
+              icon: Trash2,
+              danger: true,
+              onSelect: () => {
+                void (async () => {
+                  try {
+                    const { error } = await supabase
+                      .from("tasks")
+                      .delete()
+                      .eq("id", itemId);
+                    if (error) throw error;
+                    dispatchDataUpdated({
+                      table: "tasks",
+                      id: itemId,
+                      deleted: true,
+                    });
+                    showToast("Task removed", "info");
+                  } catch (error) {
+                    showToast(
+                      `Could not delete task: ${getErrorMessage(error)}`,
+                      "error"
+                    );
+                  }
+                })();
+              },
+            }
+          );
+        }
+      }
+
       const selection = window.getSelection()?.toString().trim();
-      const items: ContextMenuItem[] = [
+      const globalItems: ContextMenuItem[] = [
         {
           label: "Back",
           icon: ArrowLeft,
           onSelect: () => router.back(),
           disabled: window.history.length <= 1,
+          separatorBefore: items.length > 0,
         },
         {
           label: "Forward",
@@ -229,12 +420,18 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
           separatorBefore: true,
         },
       ];
-      openMenu(event.clientX, event.clientY, items, pathname);
+      triggerHaptic("selection");
+      setMenu({
+        x: event.clientX,
+        y: event.clientY,
+        items: [...items, ...globalItems],
+        title: table && itemId ? "Move to Class / Category" : pathname,
+      });
     };
 
     document.addEventListener("contextmenu", handleContextMenu);
     return () => document.removeEventListener("contextmenu", handleContextMenu);
-  }, [openMenu, pathname, router, showToast, soundOn]);
+  }, [moveToClass, pathname, router, showToast, soundOn]);
 
   const selectItem = (item: ContextMenuItem) => {
     if (item.disabled) return;
@@ -244,7 +441,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <ContextMenuContext.Provider value={{ openMenu, closeMenu }}>
+    <>
       {children}
       {menu &&
         createPortal(
@@ -252,9 +449,12 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
             ref={menuRef}
             role="menu"
             aria-label="Context menu"
-            className="animate-pop-in fixed z-[100] w-56 overflow-hidden rounded-2xl border border-zinc-200/90 bg-white/95 p-1.5 shadow-[0_18px_55px_-12px_rgba(24,24,27,0.35)] backdrop-blur-2xl dark:border-zinc-700/80 dark:bg-zinc-900/95 dark:shadow-[0_18px_55px_-12px_rgba(0,0,0,0.75)]"
+            className="animate-pop-in fixed z-[9999] w-[min(14rem,calc(100vw-1rem))] max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/95 p-1.5 shadow-[0_18px_55px_-12px_rgba(24,24,27,0.35)] backdrop-blur-2xl dark:border-zinc-700/80 dark:bg-zinc-900/95 dark:shadow-[0_18px_55px_-12px_rgba(0,0,0,0.75)]"
             style={{ left: menu.x, top: menu.y }}
-            onContextMenu={(event) => event.preventDefault()}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
           >
             {menu.title && (
               <div className="truncate px-3 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">
@@ -270,19 +470,30 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
                   )}
                   <button
                     type="button"
-                    role="menuitem"
+                    role={item.selected ? "menuitemradio" : "menuitem"}
+                    aria-checked={item.selected}
                     disabled={item.disabled}
                     onClick={() => selectItem(item)}
-                    className={`tactile-press flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                    className={`tactile-press flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 ${
                       item.danger
                         ? "text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
-                        : "text-zinc-700 hover:bg-indigo-50 hover:text-indigo-700 dark:text-zinc-200 dark:hover:bg-indigo-950/50 dark:hover:text-indigo-300"
+                        : "text-zinc-700 hover:accent-soft-bg hover:accent-text dark:text-zinc-200 hover:accent-soft-bg hover:accent-text"
                     }`}
                   >
+                    {item.color && (
+                      <span
+                        aria-hidden="true"
+                        className="h-3 w-3 shrink-0 rounded-full border border-black/10 dark:border-white/15"
+                        style={{ backgroundColor: item.color }}
+                      />
+                    )}
                     {Icon && (
                       <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
                     )}
                     <span className="truncate">{item.label}</span>
+                    {item.selected && (
+                      <Check className="ml-auto h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    )}
                   </button>
                 </div>
               );
@@ -290,39 +501,6 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
           </div>,
           document.body
         )}
-    </ContextMenuContext.Provider>
-  );
-}
-
-interface ContextMenuProps {
-  children: ReactNode;
-  items: ContextMenuItem[];
-  title?: string;
-  className?: string;
-}
-
-export function ContextMenu({
-  children,
-  items,
-  title,
-  className,
-}: ContextMenuProps) {
-  const context = useContext(ContextMenuContext);
-
-  if (!context) {
-    throw new Error("ContextMenu must be used within ContextMenuProvider");
-  }
-
-  return (
-    <div
-      className={className}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        context.openMenu(event.clientX, event.clientY, items, title);
-      }}
-    >
-      {children}
-    </div>
+    </>
   );
 }

@@ -1,20 +1,26 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   CalendarClock,
   Check,
   ChevronDown,
   FolderPlus,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Plus,
   Sparkles,
   Trash2,
 } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
+import { triggerGlobalContextMenu } from "@/components/ContextMenu";
 import { useToast } from "@/components/ToastProvider";
-import { ContextMenu } from "@/components/ContextMenu";
 import {
   CLASS_COLOR_PRESETS,
   MISC_CATEGORY,
@@ -25,6 +31,14 @@ import { triggerHaptic } from "@/lib/haptics";
 import { supabase, type ClassRecord, type TaskRecord } from "@/lib/supabase";
 
 type FilterValue = "all" | "misc" | string;
+
+interface DataUpdatedDetail {
+  table: "tasks" | "events";
+  id: string;
+  class_id?: string | null;
+  completed?: boolean;
+  deleted?: boolean;
+}
 
 export default function TasksPage() {
   const { showToast } = useToast();
@@ -94,6 +108,31 @@ export default function TasksPage() {
       cancelled = true;
     };
   }, [showToast]);
+
+  useEffect(() => {
+    const handleDataUpdated = (event: Event) => {
+      const { detail } = event as CustomEvent<DataUpdatedDetail>;
+      if (detail.table !== "tasks") return;
+
+      setTasks((prev) =>
+        detail.deleted
+          ? prev.filter((task) => task.id !== detail.id)
+          : prev.map((task) => ({
+              ...task,
+              ...(task.id === detail.id && detail.class_id !== undefined
+                ? { class_id: detail.class_id }
+                : {}),
+              ...(task.id === detail.id && detail.completed !== undefined
+                ? { completed: detail.completed }
+                : {}),
+            }))
+      );
+    };
+
+    window.addEventListener("palory:data-updated", handleDataUpdated);
+    return () =>
+      window.removeEventListener("palory:data-updated", handleDataUpdated);
+  }, []);
 
   // Keep quick-add class aligned with the active class filter
   const handleSelectFilter = (nextFilter: FilterValue) => {
@@ -353,7 +392,7 @@ export default function TasksPage() {
           onClick={openCreateClassSheet}
           className="tactile-press inline-flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-xs hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
         >
-          <FolderPlus className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+          <FolderPlus className="h-3.5 w-3.5 accent-text accent-text" />
           <span>New Class</span>
         </button>
       </div>
@@ -361,14 +400,14 @@ export default function TasksPage() {
       {/* Task List */}
       {loading ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-zinc-200/70 bg-white/80 py-16 dark:border-zinc-800 dark:bg-zinc-900/50">
-          <Loader2 className="h-6 w-6 animate-spin text-indigo-500" />
+          <Loader2 className="h-6 w-6 animate-spin accent-text" />
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
             Loading your classes and tasks...
           </p>
         </div>
       ) : filteredTasks.length === 0 ? (
         <div className="animate-pop-in flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-200 bg-white/70 px-6 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl accent-soft-bg accent-text accent-soft-bg accent-text">
             <Sparkles className="h-6 w-6" />
           </div>
           <h2 className="mt-4 text-base font-semibold text-zinc-900 dark:text-zinc-100">
@@ -389,38 +428,15 @@ export default function TasksPage() {
               const isBursting = recentlyToggledId === task.id;
 
               return (
-                <ContextMenu
+                <div
                   key={task.id}
-                  title={task.title}
-                  className="animate-pop-in"
-                  items={[
-                    {
-                      label: "Mark complete",
-                      icon: Check,
-                      onSelect: () => handleToggleTask(task),
-                    },
-                    {
-                      label: "Copy task title",
-                      icon: Pencil,
-                      onSelect: async () => {
-                        await navigator.clipboard.writeText(task.title);
-                        showToast("Task title copied", "success");
-                      },
-                      separatorBefore: true,
-                    },
-                    {
-                      label: "Delete task",
-                      icon: Trash2,
-                      onSelect: () => handleDeleteTask(task),
-                      danger: true,
-                      separatorBefore: true,
-                    },
-                  ]}
+                  data-task-id={task.id}
+                  data-class-id={task.class_id ?? ""}
+                  data-task-title={task.title}
+                  data-task-completed={String(task.completed)}
+                  style={{ animationDelay: `${Math.min(idx * 30, 240)}ms` }}
+                  className="animate-pop-in tactile-card group flex items-center gap-3.5 rounded-2xl border border-zinc-200/80 bg-white px-4 py-3.5 shadow-2xs hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800/90 dark:bg-zinc-900/80 dark:hover:border-zinc-700"
                 >
-                  <div
-                    style={{ animationDelay: `${Math.min(idx * 30, 240)}ms` }}
-                    className="tactile-card group flex items-center gap-3.5 rounded-2xl border border-zinc-200/80 bg-white px-4 py-3.5 shadow-2xs hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800/90 dark:bg-zinc-900/80 dark:hover:border-zinc-700"
-                  >
                     <button
                       type="button"
                       onClick={() => handleToggleTask(task)}
@@ -472,14 +488,24 @@ export default function TasksPage() {
 
                     <button
                       type="button"
+                      onClick={(event) =>
+                        triggerGlobalContextMenu(event.currentTarget)
+                      }
+                      aria-label={`Change category for task "${task.title}"`}
+                      title="Move to class or category"
+                      className="tactile-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleDeleteTask(task)}
                       aria-label={`Delete "${task.title}"`}
                       className="tactile-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-400 opacity-70 transition-all hover:bg-rose-50 hover:text-rose-600 hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
-                  </div>
-                </ContextMenu>
+                </div>
               );
             })}
           </div>
@@ -510,35 +536,14 @@ export default function TasksPage() {
                     const isBursting = recentlyToggledId === task.id;
 
                     return (
-                      <ContextMenu
+                      <div
                         key={task.id}
-                        title={task.title}
-                        className="animate-pop-in"
-                        items={[
-                          {
-                            label: "Mark incomplete",
-                            icon: Check,
-                            onSelect: () => handleToggleTask(task),
-                          },
-                          {
-                            label: "Copy task title",
-                            icon: Pencil,
-                            onSelect: async () => {
-                              await navigator.clipboard.writeText(task.title);
-                              showToast("Task title copied", "success");
-                            },
-                            separatorBefore: true,
-                          },
-                          {
-                            label: "Delete task",
-                            icon: Trash2,
-                            onSelect: () => handleDeleteTask(task),
-                            danger: true,
-                            separatorBefore: true,
-                          },
-                        ]}
+                        data-task-id={task.id}
+                        data-class-id={task.class_id ?? ""}
+                        data-task-title={task.title}
+                        data-task-completed={String(task.completed)}
+                        className="animate-pop-in group flex items-center gap-3.5 rounded-2xl border border-zinc-200/60 bg-zinc-50/70 px-4 py-3 transition-all dark:border-zinc-800/60 dark:bg-zinc-900/40"
                       >
-                        <div className="group flex items-center gap-3.5 rounded-2xl border border-zinc-200/60 bg-zinc-50/70 px-4 py-3 transition-all dark:border-zinc-800/60 dark:bg-zinc-900/40">
                           <button
                             type="button"
                             onClick={() => handleToggleTask(task)}
@@ -575,14 +580,24 @@ export default function TasksPage() {
 
                           <button
                             type="button"
+                            onClick={(event) =>
+                              triggerGlobalContextMenu(event.currentTarget)
+                            }
+                            aria-label={`Change category for task "${task.title}"`}
+                            title="Move to class or category"
+                            className="tactile-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleDeleteTask(task)}
                             aria-label={`Delete "${task.title}"`}
                             className="tactile-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-400 opacity-70 transition-all hover:bg-rose-50 hover:text-rose-600 hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
-                        </div>
-                      </ContextMenu>
+                      </div>
                     );
                   })}
                 </div>
@@ -667,7 +682,7 @@ export default function TasksPage() {
             <button
               type="button"
               onClick={openCreateClassSheet}
-              className="tactile-press inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:border-indigo-400 hover:text-indigo-600 dark:border-zinc-700 dark:text-zinc-400 dark:hover:border-indigo-500 dark:hover:text-indigo-400"
+              className="tactile-press inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:accent-border hover:accent-text dark:border-zinc-700 dark:text-zinc-400 hover:accent-strong-border hover:accent-text"
             >
               <Plus className="h-3 w-3" />
               <span>Class</span>
@@ -684,7 +699,7 @@ export default function TasksPage() {
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
               placeholder="Add an assignment or to-do..."
-              className="min-w-[160px] flex-1 rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-black placeholder:text-zinc-500 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+              className="min-w-[160px] flex-1 rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
             />
 
             <select
@@ -694,7 +709,7 @@ export default function TasksPage() {
                 triggerHaptic("selection");
                 setNewClassId(e.target.value);
               }}
-              className="h-10 max-w-[140px] rounded-2xl border border-zinc-200 bg-zinc-50 px-3 text-xs font-medium text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+              className="h-10 max-w-[140px] rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-3 text-xs font-medium text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
             >
               <option value="misc">Miscellaneous</option>
               {classes.map((cls) => (
@@ -712,13 +727,13 @@ export default function TasksPage() {
                 triggerHaptic("selection");
                 setNewDueDate(e.target.value);
               }}
-              className="h-10 rounded-2xl border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+              className="h-10 rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
             />
 
             <button
               type="submit"
               disabled={submittingTask}
-              className="tactile-press inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60"
+              className="tactile-press inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-2xl accent-bg px-4 text-xs font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg disabled:opacity-60"
             >
               {submittingTask ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -753,7 +768,7 @@ export default function TasksPage() {
               onChange={(e) => setClassNameInput(e.target.value)}
               placeholder="e.g., CS 101, Organic Chemistry, Calculus II"
               autoFocus
-              className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm text-black placeholder:text-zinc-500 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+              className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
             />
           </div>
 
@@ -838,7 +853,7 @@ export default function TasksPage() {
             <button
               type="submit"
               disabled={savingClass}
-              className="tactile-press inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60"
+              className="tactile-press inline-flex items-center gap-2 rounded-2xl accent-bg px-5 py-2.5 text-sm font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg disabled:opacity-60"
             >
               {savingClass && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>{editingClass ? "Save Changes" : "Create Class"}</span>

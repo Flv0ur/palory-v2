@@ -6,6 +6,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  type CSSProperties,
   type FormEvent,
 } from "react";
 import {
@@ -16,10 +17,12 @@ import {
   Clock,
   Link2,
   Loader2,
+  MoreHorizontal,
   RefreshCw,
   Trash2,
 } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
+import { triggerGlobalContextMenu } from "@/components/ContextMenu";
 import { useToast } from "@/components/ToastProvider";
 import {
   MISC_CATEGORY,
@@ -44,6 +47,16 @@ interface CalendarCell {
   inCurrentMonth: boolean;
 }
 
+interface DataUpdatedDetail {
+  table: "tasks" | "events";
+  id: string;
+  class_id?: string | null;
+  completed?: boolean;
+  deleted?: boolean;
+}
+
+type CategoryPillStyle = CSSProperties & { "--category-color": string };
+
 function buildMonthGrid(year: number, month: number): CalendarCell[] {
   const firstDay = new Date(year, month, 1);
   const startOffset = firstDay.getDay();
@@ -66,6 +79,10 @@ function formatTimeShort(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function getCategoryPillStyle(color: string): CategoryPillStyle {
+  return { "--category-color": color };
 }
 
 export default function CalendarPage() {
@@ -138,6 +155,42 @@ export default function CalendarPage() {
       setTasks((tasksRes.data as TaskRecord[]) ?? []);
     }
   }, [showToast]);
+
+  useEffect(() => {
+    const handleDataUpdated = (event: Event) => {
+      const { detail } = event as CustomEvent<DataUpdatedDetail>;
+      if (detail.table === "tasks") {
+        setTasks((prev) =>
+          detail.deleted
+            ? prev.filter((task) => task.id !== detail.id)
+            : prev.map((task) => ({
+                ...task,
+                ...(task.id === detail.id && detail.class_id !== undefined
+                  ? { class_id: detail.class_id }
+                  : {}),
+                ...(task.id === detail.id && detail.completed !== undefined
+                  ? { completed: detail.completed }
+                  : {}),
+              }))
+        );
+      } else {
+        setEvents((prev) =>
+          detail.deleted
+            ? prev.filter((calendarEvent) => calendarEvent.id !== detail.id)
+            : prev.map((calendarEvent) =>
+                calendarEvent.id === detail.id &&
+                detail.class_id !== undefined
+                  ? { ...calendarEvent, class_id: detail.class_id }
+                  : calendarEvent
+              )
+        );
+      }
+    };
+
+    window.addEventListener("palory:data-updated", handleDataUpdated);
+    return () =>
+      window.removeEventListener("palory:data-updated", handleDataUpdated);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -462,7 +515,7 @@ export default function CalendarPage() {
 
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-24 text-sm text-zinc-500">
-            <Loader2 className="h-5 w-5 animate-spin text-indigo-500" />
+            <Loader2 className="h-5 w-5 animate-spin accent-text" />
             <span>Loading calendar...</span>
           </div>
         ) : (
@@ -507,7 +560,7 @@ export default function CalendarPage() {
                   }}
                   className={`tactile-press group relative flex min-h-[82px] flex-col items-stretch border-r border-b border-zinc-100 p-1.5 text-left transition-colors last:border-r-0 sm:min-h-[112px] sm:p-2 dark:border-zinc-800/70 ${
                     isSelected
-                      ? "bg-indigo-50/75 ring-2 ring-inset ring-indigo-500/45 dark:bg-indigo-950/35 dark:ring-indigo-400/40"
+                      ? "accent-soft-bg ring-2 ring-inset accent-ring accent-soft-bg accent-ring"
                       : cell.inCurrentMonth
                         ? "hover:bg-zinc-50/90 dark:hover:bg-zinc-800/40"
                         : "bg-zinc-50/45 text-zinc-400 hover:bg-zinc-100/50 dark:bg-zinc-950/40 dark:text-zinc-600"
@@ -517,7 +570,7 @@ export default function CalendarPage() {
                     <span
                       className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold transition-transform group-hover:scale-105 ${
                         isToday
-                          ? "bg-indigo-600 text-white shadow-xs"
+                          ? "accent-bg text-white shadow-xs"
                           : cell.inCurrentMonth
                             ? "text-zinc-800 dark:text-zinc-200"
                             : "text-zinc-400 dark:text-zinc-600"
@@ -533,18 +586,35 @@ export default function CalendarPage() {
                     )}
                   </div>
 
-                  {/* Mobile dot indicators */}
-                  <div className="mt-1.5 flex flex-wrap gap-1 sm:hidden">
-                    {combinedPreview.slice(0, 5).map((item) => {
+                  {/* Compact category pills keep mobile calendar items identifiable. */}
+                  <div className="mt-1.5 flex min-w-0 flex-col gap-0.5 sm:hidden">
+                    {visibleItems.map((item) => {
                       const cls = getClassDisplay(item.classId, classes);
                       return (
-                        <span
+                        <div
                           key={`${item.kind}-${item.id}`}
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            item.completed ? "opacity-35" : ""
+                          data-task-id={
+                            item.kind === "task" ? item.id : undefined
+                          }
+                          data-event-id={
+                            item.kind === "event" ? item.id : undefined
+                          }
+                          data-class-id={item.classId ?? ""}
+                          data-task-title={
+                            item.kind === "task" ? item.title : undefined
+                          }
+                          data-task-completed={
+                            item.kind === "task"
+                              ? String(item.completed)
+                              : undefined
+                          }
+                          className={`calendar-category-pill min-w-0 max-w-full truncate rounded-md border px-1 text-[9px] leading-4 text-zinc-900 dark:text-zinc-100 ${
+                            item.completed ? "line-through opacity-60" : ""
                           }`}
-                          style={{ backgroundColor: cls.color }}
-                        />
+                          style={getCategoryPillStyle(cls.color)}
+                        >
+                          {item.title}
+                        </div>
                       );
                     })}
                   </div>
@@ -556,23 +626,26 @@ export default function CalendarPage() {
                       return (
                         <div
                           key={`${item.kind}-${item.id}`}
-                          className={`flex items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[11px] font-medium ${
-                            item.kind === "event"
-                              ? "text-white shadow-2xs"
-                              : "bg-zinc-100/90 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                          } ${item.completed ? "line-through opacity-50" : ""}`}
-                          style={
-                            item.kind === "event"
-                              ? { backgroundColor: cls.color }
+                          data-task-id={
+                            item.kind === "task" ? item.id : undefined
+                          }
+                          data-event-id={
+                            item.kind === "event" ? item.id : undefined
+                          }
+                          data-class-id={item.classId ?? ""}
+                          data-task-title={
+                            item.kind === "task" ? item.title : undefined
+                          }
+                          data-task-completed={
+                            item.kind === "task"
+                              ? String(item.completed)
                               : undefined
                           }
+                          className={`calendar-category-pill flex items-center gap-1 truncate rounded-xl border px-1.5 py-0.5 text-[11px] font-medium text-zinc-900 dark:text-zinc-100 ${
+                            item.completed ? "line-through opacity-60" : ""
+                          }`}
+                          style={getCategoryPillStyle(cls.color)}
                         >
-                          {item.kind === "task" && (
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: cls.color }}
-                            />
-                          )}
                           <span className="truncate">{item.title}</span>
                         </div>
                       );
@@ -614,7 +687,7 @@ export default function CalendarPage() {
             onClick={() => openAddEventSheet(selectedDateKey)}
             className="tactile-press inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
           >
-            <CalendarPlus className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            <CalendarPlus className="h-3.5 w-3.5 accent-text accent-text" />
             <span>Add on this day</span>
           </button>
         </div>
@@ -631,14 +704,15 @@ export default function CalendarPage() {
               return (
                 <div
                   key={ev.id}
-                  style={{ animationDelay: `${Math.min(idx * 35, 210)}ms` }}
-                  className="animate-pop-in tactile-card group flex items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-zinc-50/70 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/50"
+                  data-event-id={ev.id}
+                  data-class-id={ev.class_id ?? ""}
+                  className="calendar-category-pill animate-pop-in tactile-card group flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-zinc-900 dark:text-zinc-100"
+                  style={{
+                    ...getCategoryPillStyle(cls.color),
+                    animationDelay: `${Math.min(idx * 35, 210)}ms`,
+                  }}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className="h-8 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: cls.color }}
-                    />
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
                         {ev.title}
@@ -655,14 +729,27 @@ export default function CalendarPage() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteEvent(ev)}
-                    aria-label={`Delete event "${ev.title}"`}
-                    className="tactile-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={(event) =>
+                        triggerGlobalContextMenu(event.currentTarget)
+                      }
+                      aria-label={`Change category for event "${ev.title}"`}
+                      title="Move to class or category"
+                      className="tactile-press inline-flex h-11 w-11 items-center justify-center rounded-xl text-zinc-600 hover:bg-black/5 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEvent(ev)}
+                      aria-label={`Delete event "${ev.title}"`}
+                      className="tactile-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-600 hover:bg-rose-50 hover:text-rose-600 dark:text-zinc-300 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -672,29 +759,45 @@ export default function CalendarPage() {
               return (
                 <div
                   key={task.id}
-                  style={{ animationDelay: `${Math.min(idx * 35, 210)}ms` }}
-                  className="animate-pop-in tactile-card flex items-center gap-3 rounded-2xl border border-zinc-200/80 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/60"
+                  data-task-id={task.id}
+                  data-class-id={task.class_id ?? ""}
+                  data-task-title={task.title}
+                  data-task-completed={String(task.completed)}
+                  style={{
+                    ...getCategoryPillStyle(cls.color),
+                    animationDelay: `${Math.min(idx * 35, 210)}ms`,
+                  }}
+                  className={`calendar-category-pill animate-pop-in tactile-card flex items-center gap-2 rounded-xl border px-2 py-1.5 text-zinc-900 dark:text-zinc-100 ${
+                    task.completed ? "opacity-70" : ""
+                  }`}
                 >
                   <button
                     type="button"
                     onClick={() => handleToggleTask(task)}
                     aria-label={`Toggle "${task.title}"`}
-                    className="tactile-press flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
+                    className="tactile-press flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors"
                     style={
                       task.completed
                         ? {
-                            backgroundColor: cls.color,
-                            borderColor: cls.color,
+                            color: cls.color,
                           }
-                        : { borderColor: cls.color }
+                        : { color: cls.color }
                     }
                   >
-                    {task.completed && (
-                      <Check
-                        className="animate-check-pop h-3 w-3 text-white"
-                        strokeWidth={3}
-                      />
-                    )}
+                    <span
+                      className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${
+                        task.completed
+                          ? "border-current bg-current"
+                          : "border-current"
+                      }`}
+                    >
+                      {task.completed && (
+                        <Check
+                          className="animate-check-pop h-3 w-3 text-white"
+                          strokeWidth={3}
+                        />
+                      )}
+                    </span>
                   </button>
 
                   <div className="min-w-0 flex-1">
@@ -707,11 +810,22 @@ export default function CalendarPage() {
                     >
                       {task.title}
                     </p>
-                    <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-300">
                       Due {task.due_date ? formatTimeShort(task.due_date) : ""} ·{" "}
                       {cls.name}
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      triggerGlobalContextMenu(event.currentTarget)
+                    }
+                    aria-label={`Change category for task "${task.title}"`}
+                    title="Move to class or category"
+                    className="tactile-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-600 hover:bg-black/5 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </button>
                 </div>
               );
             })}
@@ -725,7 +839,7 @@ export default function CalendarPage() {
           <button
             type="button"
             onClick={() => openAddEventSheet()}
-            className="tactile-press inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500"
+            className="tactile-press inline-flex flex-1 items-center justify-center gap-2 rounded-xl accent-bg px-4 py-2.5 text-xs font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg"
           >
             <CalendarPlus className="h-4 w-4" />
             <span>Add Event</span>
@@ -745,7 +859,7 @@ export default function CalendarPage() {
             }}
             className="tactile-press inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
           >
-            <RefreshCw className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <RefreshCw className="h-4 w-4 accent-text accent-text" />
             <span>Sync Canvas</span>
           </button>
         </div>
@@ -773,7 +887,7 @@ export default function CalendarPage() {
               onChange={(e) => setEventTitle(e.target.value)}
               placeholder="e.g., Midterm Review Session"
               autoFocus
-              className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm text-black placeholder:text-zinc-500 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+              className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
             />
           </div>
 
@@ -791,7 +905,7 @@ export default function CalendarPage() {
                 triggerHaptic("selection");
                 setEventClassId(e.target.value);
               }}
-              className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+              className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
             >
               <option value="misc">{MISC_CATEGORY.name}</option>
               {classes.map((cls) => (
@@ -815,7 +929,7 @@ export default function CalendarPage() {
                 type="datetime-local"
                 value={eventStart}
                 onChange={(e) => setEventStart(e.target.value)}
-                className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+                className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
               />
             </div>
 
@@ -831,7 +945,7 @@ export default function CalendarPage() {
                 type="datetime-local"
                 value={eventEnd}
                 onChange={(e) => setEventEnd(e.target.value)}
-                className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+                className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
               />
             </div>
           </div>
@@ -840,7 +954,7 @@ export default function CalendarPage() {
             <button
               type="submit"
               disabled={savingEvent}
-              className="tactile-press inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60"
+              className="tactile-press inline-flex items-center gap-2 rounded-2xl accent-bg px-5 py-2.5 text-sm font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg disabled:opacity-60"
             >
               {savingEvent && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>Save Event</span>
@@ -874,7 +988,7 @@ export default function CalendarPage() {
                 onChange={(e) => setCanvasUrl(e.target.value)}
                 placeholder="https://school.instructure.com/feeds/calendars/user_..."
                 autoFocus
-                className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 py-2.5 pr-4 pl-10 text-sm text-black placeholder:text-zinc-500 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+                className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 py-2.5 pr-4 pl-10 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
               />
             </div>
             <p className="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
@@ -897,7 +1011,7 @@ export default function CalendarPage() {
                 triggerHaptic("selection");
                 setCanvasDefaultClassId(e.target.value);
               }}
-              className="w-full rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-sm text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700"
+              className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
             >
               <option value="misc">{MISC_CATEGORY.name}</option>
               {classes.map((cls) => (
@@ -912,7 +1026,7 @@ export default function CalendarPage() {
             <button
               type="submit"
               disabled={syncingCanvas}
-              className="tactile-press inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-600/25 hover:bg-indigo-500 disabled:opacity-60"
+              className="tactile-press inline-flex items-center gap-2 rounded-2xl accent-bg px-5 py-2.5 text-sm font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg disabled:opacity-60"
             >
               {syncingCanvas ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

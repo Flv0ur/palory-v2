@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import { Geist, Geist_Mono } from "next/font/google";
 import { BottomDock } from "@/components/BottomDock";
 import { ToastProvider } from "@/components/ToastProvider";
 import { ContextMenuProvider } from "@/components/ContextMenu";
 import { AuthGate } from "@/components/AuthGate";
+import { APPEARANCE_BOOTSTRAP_SCRIPT } from "@/lib/appearance";
 import "./globals.css";
 
 export const instant = false;
@@ -28,8 +30,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      data-theme="dark"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <Script
+          id="appearance-bootstrap"
+          strategy="beforeInteractive"
+        >{APPEARANCE_BOOTSTRAP_SCRIPT}</Script>
+      </head>
       <body className="min-h-full bg-zinc-50/40 font-sans text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
         <ToastProvider>
           <ContextMenuProvider>
