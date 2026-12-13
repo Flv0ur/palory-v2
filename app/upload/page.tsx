@@ -40,8 +40,25 @@ interface ParsedSummary {
   fallbackPlainText: string | null;
 }
 
-const ACCEPT_ATTR =
-  "image/*,application/pdf,text/plain,text/markdown,.txt,.md,.markdown";
+const ACCEPT_ATTR = "image/*,.pdf,.doc,.docx,.txt";
+const MAX_IMAGE_DIMENSION = 2048;
+const MAX_UNCOMPRESSED_IMAGE_BYTES = 2 * 1024 * 1024;
+const STANDARD_IMAGE_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+const STANDARD_IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+const IMAGE_FILE_EXTENSIONS = new Set([
+  ...Object.keys(STANDARD_IMAGE_MIME_BY_EXTENSION),
+  "heic",
+  "heif",
+]);
 
 type UploadStatus = "Queued" | "Processing..." | "Saved" | "Error";
 
@@ -54,9 +71,80 @@ interface UploadQueueItem {
 
 function getQueueFileType(file: File): "image" | "pdf" | "doc" {
   const extension = file.name.split(".").pop()?.toLowerCase();
-  if (file.type.startsWith("image/")) return "image";
+  if (
+    file.type.toLowerCase().startsWith("image/") ||
+    (extension && IMAGE_FILE_EXTENSIONS.has(extension))
+  ) {
+    return "image";
+  }
   if (file.type === "application/pdf" || extension === "pdf") return "pdf";
   return "doc";
+}
+
+function getStandardImageMimeType(file: File): string | null {
+  const mimeType = file.type.toLowerCase();
+  if (STANDARD_IMAGE_MIME_TYPES.has(mimeType)) return mimeType;
+  if (mimeType && mimeType !== "application/octet-stream") return null;
+
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  return STANDARD_IMAGE_MIME_BY_EXTENSION[extension] ?? null;
+}
+
+function loadImageForCompression(file: File): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const image = new Image();
+    const cleanup = () => URL.revokeObjectURL(objectUrl);
+    image.onload = () => {
+      cleanup();
+      resolve(image);
+    };
+    image.onerror = () => {
+      cleanup();
+      resolve(null);
+    };
+    image.src = objectUrl;
+  });
+}
+
+async function prepareImageForUpload(file: File): Promise<File> {
+  const mimeType = getStandardImageMimeType(file);
+  if (!mimeType) return file;
+
+  const image = await loadImageForCompression(file);
+  if (!image) return file;
+
+  const scale = Math.min(
+    1,
+    MAX_IMAGE_DIMENSION / image.naturalWidth,
+    MAX_IMAGE_DIMENSION / image.naturalHeight
+  );
+  if (scale === 1 && file.size <= MAX_UNCOMPRESSED_IMAGE_BYTES) return file;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("Could not prepare this image for upload.");
+  }
+
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+  const compressedBlob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.85)
+  );
+  if (!compressedBlob) {
+    throw new Error("Could not compress this image for upload.");
+  }
+
+  const filename = file.name.replace(/\.[^/.]+$/, "") || file.name;
+  return new File([compressedBlob], `${filename}.jpg`, {
+    type: "image/jpeg",
+    lastModified: file.lastModified,
+  });
 }
 
 function parseStudySummary(raw: string | null): ParsedSummary {
@@ -370,8 +458,9 @@ export default function UploadPage() {
       );
 
       try {
+        const uploadFile = await prepareImageForUpload(currentItem.file);
         const formData = new FormData();
-        formData.append("file", currentItem.file);
+        formData.append("file", uploadFile);
         formData.append("classId", targetClassId);
 
         const res = await fetch("/api/upload", {
@@ -699,7 +788,7 @@ export default function UploadPage() {
         ref={fileInputRef}
         type="file"
         accept={ACCEPT_ATTR}
-        multiple
+        multiple={true}
         className="sr-only"
         onChange={(e) => {
           const picked = Array.from(e.target.files ?? []);
@@ -779,8 +868,8 @@ export default function UploadPage() {
           <button
             type="button"
             onClick={() => {
-              triggerHaptic("light");
               fileInputRef.current?.click();
+              triggerHaptic("light");
             }}
             className="tactile-press flex w-full items-center justify-between gap-3 rounded-2xl border border-dashed border-zinc-300/90 bg-zinc-50/80 px-4 py-2.5 text-left transition-colors hover:accent-border hover:accent-soft-bg dark:border-zinc-700 dark:bg-zinc-950/60 hover:accent-strong-border hover:accent-soft-bg"
           >
@@ -834,7 +923,7 @@ export default function UploadPage() {
                       : "Choose files..."}
                   </p>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    PNG, JPG, PDF, TXT, or Markdown
+                    Photos (including HEIC), PDF, DOC, or TXT
                   </p>
                 </div>
               </div>
@@ -844,7 +933,7 @@ export default function UploadPage() {
               <input
                 type="file"
                 accept={ACCEPT_ATTR}
-                multiple
+                multiple={true}
                 disabled={uploading}
                 onChange={(e) => {
                   const files = Array.from(e.target.files ?? []);
