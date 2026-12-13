@@ -197,7 +197,8 @@ export function applyAppearance(
 }
 
 export function saveAppearancePreferences(
-  preferences: AppearancePreferences
+  preferences: AppearancePreferences,
+  animate = true
 ): void {
   if (typeof window === "undefined") {
     throw new Error("Appearance preferences can only be saved in a browser.");
@@ -210,6 +211,6 @@ export function saveAppearancePreferences(
     APPEARANCE_STORAGE_KEY,
     JSON.stringify(normalized)
   );
-  applyAppearance(normalized, true);
+  applyAppearance(normalized, animate);
   window.dispatchEvent(new Event(APPEARANCE_CHANGE_EVENT));
 }

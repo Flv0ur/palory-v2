@@ -1,6 +1,5 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -8,15 +7,10 @@ import {
   CalendarDays,
   CheckSquare,
   MessageSquare,
+  Settings,
   Upload,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
-import {
-  isTactileSoundEnabled,
-  setTactileSoundEnabled,
-  triggerHaptic,
-} from "@/lib/haptics";
+import { triggerHaptic } from "@/lib/haptics";
 
 const NAV_ITEMS = [
   { label: "Calendar", href: "/calendar", icon: CalendarDays },
@@ -26,24 +20,10 @@ const NAV_ITEMS = [
   { label: "Upload", href: "/upload", icon: Upload },
 ] as const;
 
-const SOUND_CHANGE_EVENT = "palory:tactile-sound-change";
-
-function subscribeSoundStore(callback: () => void) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(SOUND_CHANGE_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(SOUND_CHANGE_EVENT, callback);
-  };
-}
+const OPEN_SETTINGS_EVENT = "palory:open-settings";
 
 export function BottomDock() {
   const pathname = usePathname();
-  const soundOn = useSyncExternalStore(
-    subscribeSoundStore,
-    isTactileSoundEnabled,
-    () => false
-  );
 
   const activeIndex = Math.max(
     0,
@@ -51,13 +31,6 @@ export function BottomDock() {
       (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
     )
   );
-
-  const toggleSound = () => {
-    const next = !soundOn;
-    setTactileSoundEnabled(next);
-    window.dispatchEvent(new Event(SOUND_CHANGE_EVENT));
-    triggerHaptic(next ? "success" : "light");
-  };
 
   return (
     <>
@@ -86,26 +59,17 @@ export function BottomDock() {
 
           <button
             type="button"
-            onClick={toggleSound}
-            aria-label={soundOn ? "Mute tactile sound" : "Enable tactile sound"}
-            title={
-              soundOn
-                ? "Tactile audio feedback on"
-                : "Enable subtle tactile audio clicks"
-            }
-            className={`tactile-press inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
-              soundOn
-                ? "accent-border accent-soft-bg accent-text accent-border accent-soft-bg accent-text"
-                : "border-zinc-200 bg-zinc-50 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800"
-            }`}
+            onClick={() => {
+              triggerHaptic("selection");
+              window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT));
+            }}
+            aria-label="Open settings"
+            title="Settings"
+            className="tactile-press inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-600 transition-all hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
-            {soundOn ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5" />
-            )}
+            <Settings className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">
-              {soundOn ? "Haptic Audio On" : "Haptic Audio"}
+              Settings
             </span>
           </button>
         </div>

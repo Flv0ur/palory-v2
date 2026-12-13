@@ -10,6 +10,7 @@ export type HapticStyle =
   | "upload";
 
 const SOUND_STORAGE_KEY = "palory:tactile-sound";
+export const TACTILE_SOUND_CHANGE_EVENT = "palory:tactile-sound-change";
 
 let audioCtx: AudioContext | null = null;
 
@@ -37,6 +38,7 @@ export function isTactileSoundEnabled(): boolean {
 export function setTactileSoundEnabled(enabled: boolean): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(SOUND_STORAGE_KEY, String(enabled));
+  window.dispatchEvent(new Event(TACTILE_SOUND_CHANGE_EVENT));
 }
 
 function scheduleTone(

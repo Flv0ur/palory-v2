@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import {
+  TACTILE_SOUND_CHANGE_EVENT,
   isTactileSoundEnabled,
   setTactileSoundEnabled,
   triggerHaptic,
@@ -61,7 +62,6 @@ interface MenuState {
   title?: string;
 }
 
-const SOUND_CHANGE_EVENT = "palory:tactile-sound-change";
 const DATA_UPDATED_EVENT = "palory:data-updated";
 
 function dispatchDataUpdated(detail: DataUpdatedDetail) {
@@ -95,10 +95,10 @@ function getErrorMessage(error: unknown): string {
 
 function subscribeSoundStore(callback: () => void) {
   window.addEventListener("storage", callback);
-  window.addEventListener(SOUND_CHANGE_EVENT, callback);
+  window.addEventListener(TACTILE_SOUND_CHANGE_EVENT, callback);
   return () => {
     window.removeEventListener("storage", callback);
-    window.removeEventListener(SOUND_CHANGE_EVENT, callback);
+    window.removeEventListener(TACTILE_SOUND_CHANGE_EVENT, callback);
   };
 }
 
@@ -414,7 +414,6 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
           onSelect: () => {
             const next = !soundOn;
             setTactileSoundEnabled(next);
-            window.dispatchEvent(new Event(SOUND_CHANGE_EVENT));
             triggerHaptic(next ? "success" : "light");
           },
           separatorBefore: true,

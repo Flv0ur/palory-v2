@@ -5,8 +5,30 @@ import { Sparkles } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { SettingsMenu } from "@/components/SettingsMenu";
+import {
+  applyAppearance,
+  DEFAULT_APPEARANCE,
+  saveAppearancePreferences,
+  type AppearancePreferences,
+  type AppearanceTheme,
+} from "@/lib/appearance";
 
 type AuthMode = "sign_in" | "sign_up";
+
+function getSessionAppearance(session: Session | null): AppearancePreferences {
+  const metadata = session?.user.user_metadata;
+  const theme: AppearanceTheme =
+    metadata?.theme === "light" || metadata?.theme === "dark"
+      ? metadata.theme
+      : DEFAULT_APPEARANCE.theme;
+  const accentHue =
+    typeof metadata?.accent_hue === "number" &&
+    Number.isFinite(metadata.accent_hue)
+      ? Math.max(0, Math.min(360, Math.round(metadata.accent_hue)))
+      : DEFAULT_APPEARANCE.accentHue;
+
+  return { theme, accentHue };
+}
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -20,25 +42,43 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    let receivedAuthState = false;
+    const syncAppearance = (nextSession: Session | null) => {
+      const appearance = getSessionAppearance(nextSession);
+      try {
+        saveAppearancePreferences(appearance, false);
+      } catch (error) {
+        applyAppearance(appearance);
+        setErrorMessage(
+          error instanceof Error
+            ? error.message
+            : "Could not cache your appearance preferences."
+        );
+      }
+    };
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!active) return;
+      receivedAuthState = true;
+      setErrorMessage("");
+      syncAppearance(nextSession);
       setSession(nextSession);
       setCheckingSession(false);
-      setErrorMessage("");
     });
 
     void supabase.auth
       .getSession()
       .then(({ data, error }) => {
-        if (!active) return;
+        if (!active || receivedAuthState) return;
         if (error) setErrorMessage(error.message);
+        syncAppearance(data.session);
         setSession(data.session);
         setCheckingSession(false);
       })
       .catch((error: unknown) => {
         if (!active) return;
+        syncAppearance(null);
         setErrorMessage(
           error instanceof Error ? error.message : "Could not check your session."
         );

@@ -5,23 +5,46 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type ReactNode,
 } from "react";
 import {
   ChevronDown,
   Download,
-  Settings,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import { DEFAULT_ACCENT_HUE } from "@/lib/appearance";
+import {
+  DEFAULT_ACCENT_HUE,
+  type AppearancePreferences,
+  type AppearanceTheme,
+} from "@/lib/appearance";
 import { useAppearancePreferences } from "@/lib/useAppearancePreferences";
 import {
   type SettingsPreferences,
   useSettingsPreferences,
 } from "@/lib/settingsPreferences";
+import {
+  TACTILE_SOUND_CHANGE_EVENT,
+  isTactileSoundEnabled,
+  setTactileSoundEnabled,
+  triggerHaptic,
+} from "@/lib/haptics";
+
+const OPEN_SETTINGS_EVENT = "palory:open-settings";
+
+function subscribeToTactileSound(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(TACTILE_SOUND_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(TACTILE_SOUND_CHANGE_EVENT, callback);
+  };
+}
 
 type Choice<T extends string | number> = {
   label: string;
@@ -106,16 +129,23 @@ export function SettingsMenu({ session }: { session: Session }) {
     kind: "success" | "error";
     message: string;
   } | null>(null);
-  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const closeTimeoutRef = useRef<number | null>(null);
+  const hueSaveTimeoutRef = useRef<number | null>(null);
+  const appearanceSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const closingRef = useRef(false);
+  const soundOn = useSyncExternalStore(
+    subscribeToTactileSound,
+    isTactileSoundEnabled,
+    () => false
+  );
   const { preferences, updatePreferences } = useSettingsPreferences();
   const {
     preferences: appearance,
-    updateTheme,
-    updateAccentHue,
+    updatePreferences: updateAppearancePreferences,
   } = useAppearancePreferences();
+  const previousUserIdRef = useRef(session.user.id);
 
   const closeSettings = useCallback(() => {
     if (closingRef.current) return;
@@ -130,9 +160,25 @@ export function SettingsMenu({ session }: { session: Session }) {
   }, []);
 
   useEffect(() => {
+    const handleOpenSettings = () => {
+      returnFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      setFeedback(null);
+      closingRef.current = false;
+      setClosing(false);
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, handleOpenSettings);
+    return () =>
+      window.removeEventListener(OPEN_SETTINGS_EVENT, handleOpenSettings);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
-    const settingsButton = settingsButtonRef.current;
+    const returnFocusElement = returnFocusRef.current;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeSettings();
     };
@@ -142,7 +188,8 @@ export function SettingsMenu({ session }: { session: Session }) {
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
-      settingsButton?.focus();
+      returnFocusElement?.focus();
+      returnFocusRef.current = null;
     };
   }, [open, closeSettings]);
 
@@ -151,14 +198,29 @@ export function SettingsMenu({ session }: { session: Session }) {
       if (closeTimeoutRef.current !== null) {
         window.clearTimeout(closeTimeoutRef.current);
       }
+      if (hueSaveTimeoutRef.current !== null) {
+        window.clearTimeout(hueSaveTimeoutRef.current);
+      }
     },
     []
   );
 
-  const saveAppearanceChange = (save: () => void) => {
+  useEffect(() => {
+    if (previousUserIdRef.current === session.user.id) return;
+    previousUserIdRef.current = session.user.id;
+    if (hueSaveTimeoutRef.current !== null) {
+      window.clearTimeout(hueSaveTimeoutRef.current);
+      hueSaveTimeoutRef.current = null;
+    }
+  }, [session.user.id]);
+
+  const saveAppearanceLocally = (
+    next: AppearancePreferences
+  ): boolean => {
     try {
-      save();
+      updateAppearancePreferences(next);
       setFeedback(null);
+      return true;
     } catch (error) {
       setFeedback({
         kind: "error",
@@ -167,7 +229,64 @@ export function SettingsMenu({ session }: { session: Session }) {
             ? error.message
             : "Could not save your preferences.",
       });
+      return false;
     }
+  };
+
+  const persistAppearanceToAccount = (next: AppearancePreferences) => {
+    appearanceSaveQueueRef.current = appearanceSaveQueueRef.current
+      .then(async () => {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (data.session?.user.id !== session.user.id) return;
+
+        const { error } = await supabase.auth.updateUser({
+          data: {
+            theme: next.theme,
+            accent_hue: next.accentHue,
+          },
+        });
+        if (error) throw error;
+        setFeedback(null);
+      })
+      .catch((error: unknown) => {
+        setFeedback({
+          kind: "error",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Could not save your appearance to your account.",
+        });
+      });
+  };
+
+  const clearHueSaveTimeout = () => {
+    if (hueSaveTimeoutRef.current !== null) {
+      window.clearTimeout(hueSaveTimeoutRef.current);
+      hueSaveTimeoutRef.current = null;
+    }
+  };
+
+  const updateTheme = (theme: AppearanceTheme) => {
+    clearHueSaveTimeout();
+    const next = { ...appearance, theme };
+    if (saveAppearanceLocally(next)) persistAppearanceToAccount(next);
+  };
+
+  const updateAccentHue = (accentHue: number) => {
+    const next = { ...appearance, accentHue };
+    if (!saveAppearanceLocally(next)) return;
+    clearHueSaveTimeout();
+    hueSaveTimeoutRef.current = window.setTimeout(() => {
+      hueSaveTimeoutRef.current = null;
+      persistAppearanceToAccount(next);
+    }, 400);
+  };
+
+  const resetAccentHue = () => {
+    clearHueSaveTimeout();
+    const next = { ...appearance, accentHue: DEFAULT_ACCENT_HUE };
+    if (saveAppearanceLocally(next)) persistAppearanceToAccount(next);
   };
 
   const updatePreference = <K extends keyof SettingsPreferences>(
@@ -186,6 +305,12 @@ export function SettingsMenu({ session }: { session: Session }) {
             : "Could not save your preferences.",
       });
     }
+  };
+
+  const toggleTactileSound = () => {
+    const next = !soundOn;
+    setTactileSoundEnabled(next);
+    triggerHaptic(next ? "success" : "light");
   };
 
   const saveDisplayName = async (event: FormEvent<HTMLFormElement>) => {
@@ -330,23 +455,6 @@ export function SettingsMenu({ session }: { session: Session }) {
 
   return (
     <>
-      <button
-        ref={settingsButtonRef}
-        type="button"
-        onClick={() => {
-          setFeedback(null);
-          closingRef.current = false;
-          setClosing(false);
-          setOpen(true);
-        }}
-        aria-label="Settings"
-        title="Settings"
-        className="tactile-press fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] right-[max(1rem,env(safe-area-inset-right))] z-50 inline-flex h-12 min-w-12 items-center justify-center gap-2 rounded-full border border-zinc-200 bg-white/95 px-4 text-sm font-semibold text-zinc-800 shadow-xl shadow-black/15 transition hover:border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:text-zinc-100 dark:shadow-black/30 dark:hover:border-zinc-600 dark:hover:bg-zinc-800 md:bottom-6"
-      >
-        <Settings className="h-4 w-4" />
-        <span>Settings</span>
-      </button>
-
       {open && (
         <div className="fixed inset-0 z-[60] flex items-end justify-center md:items-center md:p-6">
           <button
@@ -523,10 +631,42 @@ export function SettingsMenu({ session }: { session: Session }) {
                     { label: "Dark", value: "dark" },
                     { label: "Light", value: "light" },
                   ]}
-                  onChange={(theme) =>
-                    saveAppearanceChange(() => updateTheme(theme))
-                  }
+                  onChange={updateTheme}
                 />
+                <div className="flex min-h-11 items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                      Haptic / Tactile Audio
+                    </p>
+                    <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                      Play subtle sound feedback for taps and actions.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={soundOn}
+                    aria-label="Haptic / Tactile Audio"
+                    onClick={toggleTactileSound}
+                    className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors ${
+                      soundOn
+                        ? "accent-bg"
+                        : "bg-zinc-300 dark:bg-zinc-700"
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-6 w-6 items-center justify-center rounded-full bg-white shadow-sm transition-transform ${
+                        soundOn ? "translate-x-7" : "translate-x-1"
+                      }`}
+                    >
+                      {soundOn ? (
+                        <Volume2 className="h-3.5 w-3.5 text-zinc-700" />
+                      ) : (
+                        <VolumeX className="h-3.5 w-3.5 text-zinc-500" />
+                      )}
+                    </span>
+                  </button>
+                </div>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-3">
                     <label
@@ -558,19 +698,13 @@ export function SettingsMenu({ session }: { session: Session }) {
                     step={1}
                     value={appearance.accentHue}
                     onChange={(event) =>
-                      saveAppearanceChange(() =>
-                        updateAccentHue(Number(event.target.value))
-                      )
+                      updateAccentHue(Number(event.target.value))
                     }
                     className="settings-hue-slider"
                   />
                   <button
                     type="button"
-                    onClick={() =>
-                      saveAppearanceChange(() =>
-                        updateAccentHue(DEFAULT_ACCENT_HUE)
-                      )
-                    }
+                    onClick={resetAccentHue}
                     disabled={appearance.accentHue === DEFAULT_ACCENT_HUE}
                     className="min-h-11 rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-900"
                   >
