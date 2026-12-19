@@ -21,7 +21,7 @@ export const DEFAULT_SETTINGS_PREFERENCES: SettingsPreferences = {
 };
 
 export const SETTINGS_PREFERENCES_STORAGE_KEY = "palory:settings-preferences";
-const PREFERENCES_CHANGE_EVENT = "palory:settings-preferences-change";
+export const PREFERENCES_UPDATED_EVENT = "palory:preferences-updated";
 const DEFAULT_PREFERENCES_JSON = JSON.stringify(DEFAULT_SETTINGS_PREFERENCES);
 
 function isOneOf<T extends string | number>(
@@ -92,15 +92,51 @@ export function saveSettingsPreferences(
     SETTINGS_PREFERENCES_STORAGE_KEY,
     JSON.stringify(preferences)
   );
-  window.dispatchEvent(new Event(PREFERENCES_CHANGE_EVENT));
+  window.dispatchEvent(new Event(PREFERENCES_UPDATED_EVENT));
+}
+
+export function syncSettingsPreferencesFromUserMetadata(
+  metadata: unknown
+): void {
+  if (!metadata || typeof metadata !== "object") return;
+  const accountPreferences = metadata as Record<string, unknown>;
+  const current = readSettingsPreferences();
+  const next: SettingsPreferences = {
+    ...current,
+    weekStartsOn: isOneOf(accountPreferences.week_starts_on, [
+      "sunday",
+      "monday",
+    ])
+      ? accountPreferences.week_starts_on
+      : current.weekStartsOn,
+    timeFormat: isOneOf(accountPreferences.time_format, ["12h", "24h"])
+      ? accountPreferences.time_format
+      : current.timeFormat,
+    defaultView: isOneOf(accountPreferences.default_view, [
+      "dashboard",
+      "calendar",
+      "tasks",
+    ])
+      ? accountPreferences.default_view
+      : current.defaultView,
+  };
+
+  if (
+    next.weekStartsOn === current.weekStartsOn &&
+    next.timeFormat === current.timeFormat &&
+    next.defaultView === current.defaultView
+  ) {
+    return;
+  }
+  saveSettingsPreferences(next);
 }
 
 function subscribeToPreferences(callback: () => void) {
   window.addEventListener("storage", callback);
-  window.addEventListener(PREFERENCES_CHANGE_EVENT, callback);
+  window.addEventListener(PREFERENCES_UPDATED_EVENT, callback);
   return () => {
     window.removeEventListener("storage", callback);
-    window.removeEventListener(PREFERENCES_CHANGE_EVENT, callback);
+    window.removeEventListener(PREFERENCES_UPDATED_EVENT, callback);
   };
 }
 

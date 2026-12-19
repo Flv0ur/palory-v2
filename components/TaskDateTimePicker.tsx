@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { formatTime } from "@/lib/dateTime";
 
 type TimeFormat = "12h" | "24h";
 type WeekStartsOn = "sunday" | "monday";
@@ -255,7 +256,9 @@ export function TaskDateTimePicker({
             Time
           </p>
           <p className="text-[10px] text-zinc-400 dark:text-zinc-500">
-            {selectedDate ? "Set the due time" : "Choose a date first"}
+            {selectedDate
+              ? `Due at ${formatTime(selectedDate, timeFormat)}`
+              : "Choose a date first"}
           </p>
         </div>
         <div className="flex items-center gap-1.5">

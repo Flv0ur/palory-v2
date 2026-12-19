@@ -1,4 +1,5 @@
 import type { ClassRecord } from "@/lib/supabase";
+import { formatTime, type TimeFormat } from "@/lib/dateTime";
 
 export const MISC_CATEGORY = {
   id: "misc",
@@ -41,7 +42,10 @@ export function toLocalDateKey(dateInput: Date | string): string {
   return `${year}-${month}-${day}`;
 }
 
-export function formatDueChip(iso: string | null): {
+export function formatDueChip(
+  iso: string | null,
+  timeFormat: TimeFormat = "12h"
+): {
   label: string;
   isOverdue: boolean;
   isToday: boolean;
@@ -59,10 +63,7 @@ export function formatDueChip(iso: string | null): {
   tomorrow.setDate(now.getDate() + 1);
   const tomorrowKey = toLocalDateKey(tomorrow);
 
-  const timeStr = date.toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const timeStr = formatTime(date, timeFormat);
 
   if (targetKey === todayKey) {
     return {

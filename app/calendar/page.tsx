@@ -28,7 +28,9 @@ import {
   getClassDisplay,
   toLocalDateKey,
 } from "@/lib/classUtils";
+import { formatTime } from "@/lib/dateTime";
 import { triggerHaptic } from "@/lib/haptics";
+import { useSettingsPreferences } from "@/lib/settingsPreferences";
 import { getAuthenticatedApiHeaders } from "@/lib/authenticatedApi";
 import {
   supabase,
@@ -57,9 +59,14 @@ interface DataUpdatedDetail {
 
 type CategoryPillStyle = CSSProperties & { "--category-color": string };
 
-function buildMonthGrid(year: number, month: number): CalendarCell[] {
+function buildMonthGrid(
+  year: number,
+  month: number,
+  weekStartsOn: "sunday" | "monday"
+): CalendarCell[] {
   const firstDay = new Date(year, month, 1);
-  const startOffset = firstDay.getDay();
+  const startOffset =
+    (firstDay.getDay() - (weekStartsOn === "monday" ? 1 : 0) + 7) % 7;
   const gridStart = new Date(year, month, 1 - startOffset);
 
   const cells: CalendarCell[] = [];
@@ -75,18 +82,13 @@ function buildMonthGrid(year: number, month: number): CalendarCell[] {
   return cells;
 }
 
-function formatTimeShort(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
 function getCategoryPillStyle(color: string): CategoryPillStyle {
   return { "--category-color": color };
 }
 
 export default function CalendarPage() {
   const { showToast } = useToast();
+  const { preferences } = useSettingsPreferences();
 
   const [todayKey, setTodayKey] = useState("");
   const [viewMonth, setViewMonth] = useState<Date | null>(null);
@@ -206,10 +208,18 @@ export default function CalendarPage() {
   const monthCells = useMemo(
     () =>
       viewMonth
-        ? buildMonthGrid(viewMonth.getFullYear(), viewMonth.getMonth())
+        ? buildMonthGrid(
+            viewMonth.getFullYear(),
+            viewMonth.getMonth(),
+            preferences.weekStartsOn
+          )
         : [],
-    [viewMonth]
+    [viewMonth, preferences.weekStartsOn]
   );
+  const weekdays =
+    preferences.weekStartsOn === "monday"
+      ? [...WEEKDAYS.slice(1), WEEKDAYS[0]]
+      : WEEKDAYS;
 
   const itemsByDay = useMemo(() => {
     const map = new Map<
@@ -432,7 +442,7 @@ export default function CalendarPage() {
       {/* Monthly Calendar Grid */}
       <div className="rounded-3xl border border-zinc-200/85 bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900/80">
         <div className="grid grid-cols-7 border-b border-zinc-100 bg-zinc-50/70 dark:border-zinc-800/80 dark:bg-zinc-950/60">
-          {WEEKDAYS.map((day) => (
+          {weekdays.map((day) => (
             <div
               key={day}
               className="py-2.5 text-center text-[11px] font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400"
@@ -632,8 +642,8 @@ export default function CalendarPage() {
                       <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3 w-3" />
-                          {formatTimeShort(ev.start_time)} –{" "}
-                          {formatTimeShort(ev.end_time)}
+                          {formatTime(ev.start_time, preferences.timeFormat)} –{" "}
+                          {formatTime(ev.end_time, preferences.timeFormat)}
                         </span>
                         <span>·</span>
                         <span>{cls.name}</span>
@@ -724,7 +734,11 @@ export default function CalendarPage() {
                       {task.title}
                     </p>
                     <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-300">
-                      Due {task.due_date ? formatTimeShort(task.due_date) : ""} ·{" "}
+                      Due{" "}
+                      {task.due_date
+                        ? formatTime(task.due_date, preferences.timeFormat)
+                        : ""}{" "}
+                      ·{" "}
                       {cls.name}
                     </p>
                   </div>

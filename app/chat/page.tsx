@@ -20,8 +20,10 @@ import {
 import { GeminiDemandBanner } from "@/components/GeminiDemandBanner";
 import { useToast } from "@/components/ToastProvider";
 import { toLocalDateKey } from "@/lib/classUtils";
+import { formatTime } from "@/lib/dateTime";
 import { triggerHaptic } from "@/lib/haptics";
 import { getAuthenticatedApiHeaders } from "@/lib/authenticatedApi";
+import { useSettingsPreferences } from "@/lib/settingsPreferences";
 import {
   fetchWithGeminiRetry,
   getAiErrorMessage,
@@ -59,17 +61,9 @@ function formatShortDate(iso: string): string {
   });
 }
 
-function formatShortTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 export default function ChatPage() {
   const { showToast } = useToast();
+  const { preferences } = useSettingsPreferences();
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
   const msgCounterRef = useRef(0);
 
@@ -328,7 +322,7 @@ export default function ChatPage() {
                             {uniqueTitles.join(", ")}
                             {firstEvent
                               ? addedCount === 1
-                                ? ` · ${formatShortDate(firstEvent.start_time)} at ${formatShortTime(firstEvent.start_time)}`
+                                ? ` · ${formatShortDate(firstEvent.start_time)} at ${formatTime(firstEvent.start_time, preferences.timeFormat)}`
                                 : ` · ${formatShortDate(firstEvent.start_time)} – ${formatShortDate(lastEvent?.start_time ?? firstEvent.start_time)}`
                               : ""}
                           </p>

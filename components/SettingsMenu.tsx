@@ -25,6 +25,7 @@ import {
 } from "@/lib/appearance";
 import { useAppearancePreferences } from "@/lib/useAppearancePreferences";
 import {
+  readSettingsPreferences,
   type SettingsPreferences,
   useSettingsPreferences,
 } from "@/lib/settingsPreferences";
@@ -134,6 +135,7 @@ export function SettingsMenu({ session }: { session: Session }) {
   const closeTimeoutRef = useRef<number | null>(null);
   const hueSaveTimeoutRef = useRef<number | null>(null);
   const appearanceSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const preferenceSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const closingRef = useRef(false);
   const soundOn = useSyncExternalStore(
     subscribeToTactileSound,
@@ -294,8 +296,34 @@ export function SettingsMenu({ session }: { session: Session }) {
     value: SettingsPreferences[K]
   ) => {
     try {
-      updatePreferences({ ...preferences, [key]: value });
+      const next = { ...readSettingsPreferences(), [key]: value };
+      updatePreferences(next);
       setFeedback(null);
+      preferenceSaveQueueRef.current = preferenceSaveQueueRef.current
+        .then(async () => {
+          const { data, error: sessionError } =
+            await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          if (data.session?.user.id !== session.user.id) return;
+
+          const { error } = await supabase.auth.updateUser({
+            data: {
+              week_starts_on: next.weekStartsOn,
+              time_format: next.timeFormat,
+              default_view: next.defaultView,
+            },
+          });
+          if (error) throw error;
+        })
+        .catch((error: unknown) => {
+          setFeedback({
+            kind: "error",
+            message:
+              error instanceof Error
+                ? error.message
+                : "Could not save your calendar preferences to your account.",
+          });
+        });
     } catch (error) {
       setFeedback({
         kind: "error",

@@ -643,7 +643,7 @@ export default function TasksPage() {
           <div className="space-y-2.5">
             {pendingTasks.map((task) => {
               const clsDisplay = getClassDisplay(task.class_id, classes);
-              const due = formatDueChip(task.due_date);
+              const due = formatDueChip(task.due_date, preferences.timeFormat);
               const isBursting = recentlyToggledId === task.id;
 
               return (

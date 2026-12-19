@@ -12,6 +12,7 @@ import {
   type AppearancePreferences,
   type AppearanceTheme,
 } from "@/lib/appearance";
+import { syncSettingsPreferencesFromUserMetadata } from "@/lib/settingsPreferences";
 
 type AuthMode = "sign_in" | "sign_up";
 
@@ -43,7 +44,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     let receivedAuthState = false;
-    const syncAppearance = (nextSession: Session | null) => {
+    const syncSessionPreferences = (nextSession: Session | null) => {
       const appearance = getSessionAppearance(nextSession);
       try {
         saveAppearancePreferences(appearance, false);
@@ -55,6 +56,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
             : "Could not cache your appearance preferences."
         );
       }
+      try {
+        syncSettingsPreferencesFromUserMetadata(
+          nextSession?.user.user_metadata
+        );
+      } catch {
+        console.warn("Could not cache your calendar preferences.");
+      }
     };
     const {
       data: { subscription },
@@ -62,7 +70,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       if (!active) return;
       receivedAuthState = true;
       setErrorMessage("");
-      syncAppearance(nextSession);
+      syncSessionPreferences(nextSession);
       setSession(nextSession);
       setCheckingSession(false);
     });
@@ -72,13 +80,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
       .then(({ data, error }) => {
         if (!active || receivedAuthState) return;
         if (error) setErrorMessage(error.message);
-        syncAppearance(data.session);
+        syncSessionPreferences(data.session);
         setSession(data.session);
         setCheckingSession(false);
       })
       .catch((error: unknown) => {
         if (!active) return;
-        syncAppearance(null);
+        syncSessionPreferences(null);
         setErrorMessage(
           error instanceof Error ? error.message : "Could not check your session."
         );
