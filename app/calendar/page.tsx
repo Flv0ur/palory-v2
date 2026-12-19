@@ -10,7 +10,6 @@ import {
   type FormEvent,
 } from "react";
 import {
-  CalendarPlus,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -97,14 +96,6 @@ export default function CalendarPage() {
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [loading, setLoading] = useState(true);
-
-  // Add Event bottom sheet state
-  const [eventSheetOpen, setEventSheetOpen] = useState(false);
-  const [eventTitle, setEventTitle] = useState("");
-  const [eventClassId, setEventClassId] = useState("misc");
-  const [eventStart, setEventStart] = useState("");
-  const [eventEnd, setEventEnd] = useState("");
-  const [savingEvent, setSavingEvent] = useState(false);
 
   // Sync Canvas bottom sheet state
   const [canvasSheetOpen, setCanvasSheetOpen] = useState(false);
@@ -278,72 +269,6 @@ export default function CalendarPage() {
     const now = new Date();
     setViewMonth(new Date(now.getFullYear(), now.getMonth(), 1));
     setSelectedDateKey(toLocalDateKey(now));
-  };
-
-  const openAddEventSheet = (dateKeyOverride?: string) => {
-    triggerHaptic("light");
-    const targetDay = dateKeyOverride || selectedDateKey;
-    setEventTitle("");
-    setEventClassId("misc");
-    setEventStart(`${targetDay}T09:00`);
-    setEventEnd(`${targetDay}T10:00`);
-    setEventSheetOpen(true);
-  };
-
-  const handleAddEvent = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = eventTitle.trim();
-    if (!trimmed) {
-      triggerHaptic("error");
-      showToast("Enter an event title.", "error");
-      return;
-    }
-    if (!eventStart || !eventEnd) {
-      triggerHaptic("error");
-      showToast("Choose both start and end times.", "error");
-      return;
-    }
-
-    const startDate = new Date(eventStart);
-    const endDate = new Date(eventEnd);
-    if (endDate.getTime() < startDate.getTime()) {
-      triggerHaptic("error");
-      showToast("End time must be after start time.", "error");
-      return;
-    }
-
-    setSavingEvent(true);
-    triggerHaptic("medium");
-
-    const { data, error } = await supabase
-      .from("events")
-      .insert({
-        title: trimmed,
-        class_id: eventClassId === "misc" ? null : eventClassId,
-        start_time: startDate.toISOString(),
-        end_time: endDate.toISOString(),
-        source: "manual",
-      })
-      .select()
-      .single();
-
-    setSavingEvent(false);
-
-    if (error) {
-      showToast(`Could not create event: ${error.message}`, "error");
-      return;
-    }
-
-    const created = data as EventRecord;
-    setEvents((prev) =>
-      [...prev, created].sort(
-        (a, b) =>
-          new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
-      )
-    );
-    setSelectedDateKey(toLocalDateKey(created.start_time));
-    setEventSheetOpen(false);
-    showToast(`Added "${created.title}"`, "success");
   };
 
   const handleDeleteEvent = async (ev: EventRecord) => {
@@ -677,14 +602,6 @@ export default function CalendarPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => openAddEventSheet(selectedDateKey)}
-            className="tactile-press inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-          >
-            <CalendarPlus className="h-3.5 w-3.5 accent-text accent-text" />
-            <span>Add on this day</span>
-          </button>
         </div>
 
         {selectedDayItems.events.length === 0 &&
@@ -834,15 +751,6 @@ export default function CalendarPage() {
         <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-center gap-2.5 rounded-2xl border border-zinc-200/85 bg-white/90 p-2 shadow-[0_10px_35px_-10px_rgba(0,0,0,0.16)] backdrop-blur-2xl dark:border-zinc-800/90 dark:bg-zinc-900/90 dark:shadow-[0_12px_38px_-10px_rgba(0,0,0,0.65)]">
           <button
             type="button"
-            onClick={() => openAddEventSheet()}
-            className="tactile-press inline-flex flex-1 items-center justify-center gap-2 rounded-xl accent-bg px-4 py-2.5 text-xs font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg"
-          >
-            <CalendarPlus className="h-4 w-4" />
-            <span>Add Event</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => {
               triggerHaptic("light");
               if (!canvasUrl) {
@@ -860,104 +768,6 @@ export default function CalendarPage() {
           </button>
         </div>
       </div>
-
-      {/* Add Event Bottom Sheet */}
-      <BottomSheet
-        open={eventSheetOpen}
-        onClose={() => setEventSheetOpen(false)}
-        title="Add Calendar Event"
-        subtitle="Schedule a class, study block, exam, or personal event."
-      >
-        <form onSubmit={handleAddEvent} className="space-y-4">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="event-title"
-              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-            >
-              Event Title
-            </label>
-            <input
-              id="event-title"
-              type="text"
-              value={eventTitle}
-              onChange={(e) => setEventTitle(e.target.value)}
-              placeholder="e.g., Midterm Review Session"
-              autoFocus
-              className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="event-class"
-              className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-            >
-              Class
-            </label>
-            <select
-              id="event-class"
-              value={eventClassId}
-              onChange={(e) => {
-                triggerHaptic("selection");
-                setEventClassId(e.target.value);
-              }}
-              className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
-            >
-              <option value="misc">{MISC_CATEGORY.name}</option>
-              {classes.map((cls) => (
-                <option key={cls.id} value={cls.id}>
-                  {cls.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="event-start"
-                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-              >
-                Start Time
-              </label>
-              <input
-                id="event-start"
-                type="datetime-local"
-                value={eventStart}
-                onChange={(e) => setEventStart(e.target.value)}
-                className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="event-end"
-                className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-              >
-                End Time
-              </label>
-              <input
-                id="event-end"
-                type="datetime-local"
-                value={eventEnd}
-                onChange={(e) => setEventEnd(e.target.value)}
-                className="w-full rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end pt-2">
-            <button
-              type="submit"
-              disabled={savingEvent}
-              className="tactile-press inline-flex items-center gap-2 rounded-2xl accent-bg px-5 py-2.5 text-sm font-semibold text-white shadow-sm accent-shadow hover:accent-hover-bg disabled:opacity-60"
-            >
-              {savingEvent && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>Save Event</span>
-            </button>
-          </div>
-        </form>
-      </BottomSheet>
 
       {/* Sync Canvas Bottom Sheet */}
       <BottomSheet

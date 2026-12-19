@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import {
   FileState,
@@ -11,6 +12,11 @@ import {
   type Part,
 } from "@google/genai";
 import { getAuthenticatedSupabase } from "@/lib/serverSupabase";
+import {
+  callGeminiSafely,
+  geminiHighDemandResponse,
+  getCachedGeminiValue,
+} from "@/lib/gemini-limiter";
 
 type SupportedFileCategory = "image" | "pdf" | "doc" | "audio" | "video";
 
@@ -129,7 +135,11 @@ async function waitForFileActive(
     if (!current.name) {
       throw new Error("Uploaded file reference is missing a resource name.");
     }
-    current = await ai.files.get({ name: current.name });
+    const fileName = current.name;
+    current = await callGeminiSafely(() => ai.files.get({ name: fileName }), {
+      model: "gemini-2.5-flash",
+      countQuota: false,
+    });
   }
 
   throw new Error("Timed out waiting for Gemini to process the uploaded file.");
@@ -145,8 +155,8 @@ export async function POST(request: Request) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
-      { error: "GEMINI_API_KEY is not configured in environment variables." },
-      { status: 500 }
+      { error: "AI processing is temporarily unavailable." },
+      { status: 503 }
     );
   }
 
@@ -201,102 +211,138 @@ export async function POST(request: Request) {
       "5) extractedText: A clean transcript, OCR text, or comprehensive factual outline of the source content.",
     ].join("\n");
 
-    let contents: Content;
+    let noteText: string | null = null;
+    let fileBytes: ArrayBuffer | null = null;
     if (fileCategory === "doc") {
-      const noteText = await fileEntry.text();
+      noteText = await fileEntry.text();
       if (!noteText.trim()) {
         return NextResponse.json(
           { error: "The notes file is empty." },
           { status: 400 }
         );
       }
-      contents = createUserContent(`${prompt}\n\nSource note contents:\n${noteText}`);
     } else {
-      const arrayBuffer = await fileEntry.arrayBuffer();
-      let mediaPart: Part;
-
-      if (
-        fileCategory === "image" &&
-        fileEntry.size < INLINE_IMAGE_BYTE_LIMIT
-      ) {
-        const base64 = Buffer.from(arrayBuffer).toString("base64");
-        mediaPart = createPartFromBase64(base64, mimeType);
-      } else {
-        const blob = new Blob([arrayBuffer], { type: mimeType });
-        const uploaded = await ai.files.upload({
-          file: blob,
-          config: {
-            mimeType,
-            displayName: title,
-          },
-        });
-        uploadedRemoteName = uploaded.name;
-
-        const activeFile = await waitForFileActive(ai, uploaded);
-        if (!activeFile.uri) {
-          throw new Error("Gemini did not return a URI for the uploaded file.");
-        }
-
-        mediaPart = createPartFromUri(
-          activeFile.uri,
-          activeFile.mimeType || mimeType
-        );
-      }
-      contents = createUserContent([mediaPart, prompt]);
+      fileBytes = await fileEntry.arrayBuffer();
     }
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
-      contents,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            overview: { type: Type.STRING },
-            keyConcepts: {
-              type: Type.ARRAY,
-              items: {
+    const sourceContent =
+      noteText ?? (fileBytes ? Buffer.from(fileBytes) : Buffer.alloc(0));
+    const cacheKey = `upload:${createHash("sha256")
+      .update(user.id)
+      .update("\0")
+      .update(prompt)
+      .update("\0")
+      .update(mimeType)
+      .update("\0")
+      .update(sourceContent)
+      .digest("hex")}`;
+    const cachedResponse =
+      getCachedGeminiValue<{ text?: string }>(cacheKey);
+    let rawJson = cachedResponse?.text;
+
+    if (!rawJson) {
+      let contents: Content;
+      if (fileCategory === "doc") {
+        contents = createUserContent(
+          `${prompt}\n\nSource note contents:\n${noteText}`
+        );
+      } else {
+        const arrayBuffer = fileBytes;
+        if (!arrayBuffer) {
+          throw new Error("The uploaded file could not be read.");
+        }
+        let mediaPart: Part;
+
+        if (
+          fileCategory === "image" &&
+          fileEntry.size < INLINE_IMAGE_BYTE_LIMIT
+        ) {
+          const base64 = Buffer.from(arrayBuffer).toString("base64");
+          mediaPart = createPartFromBase64(base64, mimeType);
+        } else {
+          const blob = new Blob([arrayBuffer], { type: mimeType });
+          const uploaded = await callGeminiSafely(
+            () =>
+              ai.files.upload({
+                file: blob,
+                config: {
+                  mimeType,
+                  displayName: title,
+                },
+              }),
+            { model: "gemini-2.5-flash", countQuota: false }
+          );
+          uploadedRemoteName = uploaded.name;
+
+          const activeFile = await waitForFileActive(ai, uploaded);
+          if (!activeFile.uri) {
+            throw new Error("Gemini did not return a URI for the uploaded file.");
+          }
+
+          mediaPart = createPartFromUri(
+            activeFile.uri,
+            activeFile.mimeType || mimeType
+          );
+        }
+        contents = createUserContent([mediaPart, prompt]);
+      }
+
+      const response = await callGeminiSafely(
+        () =>
+          ai.models.generateContent({
+            model: "gemini-2.5-flash",
+            contents,
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: {
                 type: Type.OBJECT,
                 properties: {
-                  heading: { type: Type.STRING },
-                  points: {
+                  overview: { type: Type.STRING },
+                  keyConcepts: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        heading: { type: Type.STRING },
+                        points: {
+                          type: Type.ARRAY,
+                          items: { type: Type.STRING },
+                        },
+                      },
+                      required: ["heading", "points"],
+                    },
+                  },
+                  keyVocabulary: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        term: { type: Type.STRING },
+                        definition: { type: Type.STRING },
+                      },
+                      required: ["term", "definition"],
+                    },
+                  },
+                  studyQuestions: {
                     type: Type.ARRAY,
                     items: { type: Type.STRING },
                   },
+                  extractedText: { type: Type.STRING },
                 },
-                required: ["heading", "points"],
+                required: [
+                  "overview",
+                  "keyConcepts",
+                  "keyVocabulary",
+                  "studyQuestions",
+                  "extractedText",
+                ],
               },
             },
-            keyVocabulary: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  term: { type: Type.STRING },
-                  definition: { type: Type.STRING },
-                },
-                required: ["term", "definition"],
-              },
-            },
-            studyQuestions: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
-            extractedText: { type: Type.STRING },
-          },
-          required: [
-            "overview",
-            "keyConcepts",
-            "keyVocabulary",
-            "studyQuestions",
-            "extractedText",
-          ],
-        },
-      },
-    });
-
-    const rawJson = response.text;
+          }),
+        { model: "gemini-2.5-flash", cacheKey }
+      );
+      rawJson = response.text;
+    }
     if (!rawJson) {
       throw new Error("Gemini returned an empty response.");
     }
@@ -319,19 +365,30 @@ export async function POST(request: Request) {
 
     if (insertError) {
       return NextResponse.json(
-        { error: `Failed to save summary to Supabase: ${insertError.message}` },
+        { error: "Could not save the summary right now." },
         { status: 500 }
       );
     }
 
     return NextResponse.json({ source: savedSource }, { status: 201 });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to process uploaded file.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const highDemand = geminiHighDemandResponse(error);
+    if (highDemand) return highDemand;
+    return NextResponse.json(
+      { error: "Could not process the uploaded file right now." },
+      { status: 500 }
+    );
   } finally {
     if (uploadedRemoteName) {
-      await ai.files.delete({ name: uploadedRemoteName }).catch(() => {});
+      const remoteName = uploadedRemoteName;
+      try {
+        await callGeminiSafely(
+          () => ai.files.delete({ name: remoteName }),
+          { model: "gemini-2.5-flash", countQuota: false }
+        );
+      } catch {
+        console.warn("Could not delete the temporary Gemini upload file.");
+      }
     }
   }
 }

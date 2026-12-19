@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import {
@@ -6,6 +7,10 @@ import {
   type StudyPlanStep,
 } from "@/lib/supabase";
 import { getAuthenticatedSupabase } from "@/lib/serverSupabase";
+import {
+  callGeminiSafely,
+  geminiHighDemandResponse,
+} from "@/lib/gemini-limiter";
 
 type AssessmentType = "Quiz" | "Unit Test";
 
@@ -185,8 +190,8 @@ export async function POST(request: Request) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
-      { error: "GEMINI_API_KEY is not configured." },
-      { status: 500 }
+      { error: "AI study generation is temporarily unavailable." },
+      { status: 503 }
     );
   }
 
@@ -301,70 +306,83 @@ export async function POST(request: Request) {
     ].join("\n");
 
     const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            planTitle: { type: Type.STRING },
-            days: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  day: { type: Type.NUMBER },
-                  title: { type: Type.STRING },
-                  focus: { type: Type.STRING },
+    const cacheKey = `study-plan:${createHash("sha256")
+      .update(user.id)
+      .update("\0")
+      .update(prompt)
+      .digest("hex")}`;
+    const response = await callGeminiSafely(
+      () =>
+        ai.models.generateContent({
+          model: "gemini-2.5-flash",
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                planTitle: { type: Type.STRING },
+                days: {
+                  type: Type.ARRAY,
                   items: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        type: {
-                          type: Type.STRING,
-                          enum: ["flashcard", "multiple_choice", "matching"],
-                        },
-                        question: { type: Type.STRING },
-                        answer: { type: Type.STRING },
-                        options: {
-                          type: Type.ARRAY,
-                          items: { type: Type.STRING },
-                        },
-                        explanation: { type: Type.STRING },
-                        pairs: {
-                          type: Type.ARRAY,
-                          items: {
-                            type: Type.OBJECT,
-                            properties: {
-                              term: { type: Type.STRING },
-                              definition: { type: Type.STRING },
+                    type: Type.OBJECT,
+                    properties: {
+                      day: { type: Type.NUMBER },
+                      title: { type: Type.STRING },
+                      focus: { type: Type.STRING },
+                      items: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            type: {
+                              type: Type.STRING,
+                              enum: [
+                                "flashcard",
+                                "multiple_choice",
+                                "matching",
+                              ],
                             },
-                            required: ["term", "definition"],
+                            question: { type: Type.STRING },
+                            answer: { type: Type.STRING },
+                            options: {
+                              type: Type.ARRAY,
+                              items: { type: Type.STRING },
+                            },
+                            explanation: { type: Type.STRING },
+                            pairs: {
+                              type: Type.ARRAY,
+                              items: {
+                                type: Type.OBJECT,
+                                properties: {
+                                  term: { type: Type.STRING },
+                                  definition: { type: Type.STRING },
+                                },
+                                required: ["term", "definition"],
+                              },
+                            },
                           },
+                          required: [
+                            "type",
+                            "question",
+                            "answer",
+                            "options",
+                            "explanation",
+                            "pairs",
+                          ],
                         },
                       },
-                      required: [
-                        "type",
-                        "question",
-                        "answer",
-                        "options",
-                        "explanation",
-                        "pairs",
-                      ],
                     },
+                    required: ["day", "title", "focus", "items"],
                   },
                 },
-                required: ["day", "title", "focus", "items"],
               },
+              required: ["planTitle", "days"],
             },
           },
-          required: ["planTitle", "days"],
-        },
-      },
-    });
+        }),
+      { model: "gemini-2.5-flash", cacheKey }
+    );
 
     const rawText = response.text;
     if (!rawText) {
@@ -424,15 +442,18 @@ export async function POST(request: Request) {
 
     if (insertError) {
       return NextResponse.json(
-        { error: `Failed to save study plan: ${insertError.message}` },
+        { error: "Could not save the study plan right now." },
         { status: 500 }
       );
     }
 
     return NextResponse.json({ studyPlan: savedPlan }, { status: 201 });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to generate study plan.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const highDemand = geminiHighDemandResponse(error);
+    if (highDemand) return highDemand;
+    return NextResponse.json(
+      { error: "Could not generate the study plan right now." },
+      { status: 500 }
+    );
   }
 }

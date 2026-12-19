@@ -25,11 +25,17 @@ import {
   UploadCloud,
   X,
 } from "lucide-react";
+import { GeminiDemandBanner } from "@/components/GeminiDemandBanner";
 import { BottomSheet } from "@/components/BottomSheet";
 import { useToast } from "@/components/ToastProvider";
 import { MISC_CATEGORY, getClassDisplay } from "@/lib/classUtils";
 import { triggerHaptic } from "@/lib/haptics";
 import { getAuthenticatedApiHeaders } from "@/lib/authenticatedApi";
+import {
+  fetchWithGeminiRetry,
+  getAiErrorMessage,
+  type GeminiDemandNotice,
+} from "@/lib/gemini-client";
 import { supabase, type ClassRecord, type SourceRecord } from "@/lib/supabase";
 
 interface ParsedSummary {
@@ -305,6 +311,8 @@ export default function UploadPage() {
   const [sources, setSources] = useState<SourceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<string>("misc");
+  const [aiDemandNotice, setAiDemandNotice] =
+    useState<GeminiDemandNotice | null>(null);
 
   // Drag & drop state
   const [isDragging, setIsDragging] = useState(false);
@@ -441,6 +449,7 @@ export default function UploadPage() {
     let processedCount = 0;
     let savedCount = 0;
     let failedCount = 0;
+    let dailyLimitReached = false;
 
     for (const queuedItem of queuedItems) {
       const currentItem = uploadQueueRef.current.find(
@@ -463,22 +472,39 @@ export default function UploadPage() {
         formData.append("file", uploadFile);
         formData.append("classId", targetClassId);
 
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          headers: await getAuthenticatedApiHeaders(),
-          body: formData,
-        });
+        const res = await fetchWithGeminiRetry(
+          async () =>
+            fetch("/api/upload", {
+              method: "POST",
+              headers: await getAuthenticatedApiHeaders(),
+              body: formData,
+            }),
+          setAiDemandNotice
+        );
 
-        const payload = (await res.json().catch(() => null)) as {
+        const payload = (await res.clone().json().catch(() => null)) as {
           source?: SourceRecord;
-          error?: string;
+          reason?: string;
         } | null;
 
-        if (!res.ok || !payload?.source) {
-          throw new Error(payload?.error || "Failed to summarize file.");
+        if (!res.ok) {
+          dailyLimitReached = payload?.reason === "daily_limit";
+          throw new Error(
+            await getAiErrorMessage(
+              res,
+              "Could not summarize this file. Please try again."
+            )
+          );
+        }
+        const savedPayload = (await res.json().catch(() => null)) as {
+          source?: SourceRecord;
+        } | null;
+        const savedSource = savedPayload?.source;
+        if (!savedSource) {
+          throw new Error("Could not summarize this file. Please try again.");
         }
 
-        setSources((prev) => [payload.source!, ...prev]);
+        setSources((prev) => [savedSource, ...prev]);
         savedCount += 1;
         updateUploadQueue((current) =>
           current.map((item) =>
@@ -498,6 +524,7 @@ export default function UploadPage() {
               : item
           )
         );
+        if (dailyLimitReached) break;
       }
     }
 
@@ -585,6 +612,8 @@ export default function UploadPage() {
       onDrop={handleDrop}
       className="space-y-6 pb-28"
     >
+      <GeminiDemandBanner notice={aiDemandNotice} />
+
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">

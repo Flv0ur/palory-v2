@@ -17,10 +17,16 @@ import {
   SendHorizontal,
   Sparkles,
 } from "lucide-react";
+import { GeminiDemandBanner } from "@/components/GeminiDemandBanner";
 import { useToast } from "@/components/ToastProvider";
 import { toLocalDateKey } from "@/lib/classUtils";
 import { triggerHaptic } from "@/lib/haptics";
 import { getAuthenticatedApiHeaders } from "@/lib/authenticatedApi";
+import {
+  fetchWithGeminiRetry,
+  getAiErrorMessage,
+  type GeminiDemandNotice,
+} from "@/lib/gemini-client";
 
 interface AddedEventItem {
   id: string;
@@ -70,6 +76,8 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [aiDemandNotice, setAiDemandNotice] =
+    useState<GeminiDemandNotice | null>(null);
 
   useEffect(() => {
     bottomAnchorRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -95,32 +103,51 @@ export default function ChatPage() {
 
     try {
       const now = new Date();
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(await getAuthenticatedApiHeaders()),
-        },
-        body: JSON.stringify({
-          messages: nextHistory.map((m) => ({
-            role: m.role,
-            content: m.content,
-          })),
-          timezoneOffsetMinutes: now.getTimezoneOffset(),
-          localDate: toLocalDateKey(now),
-        }),
+      const requestBody = JSON.stringify({
+        messages: nextHistory.map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+        timezoneOffsetMinutes: now.getTimezoneOffset(),
+        localDate: toLocalDateKey(now),
       });
+      const res = await fetchWithGeminiRetry(
+        async () =>
+          fetch("/api/chat", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(await getAuthenticatedApiHeaders()),
+            },
+            body: requestBody,
+          }),
+        setAiDemandNotice
+      );
+
+      if (!res.ok) {
+        setSending(false);
+        showToast(
+          await getAiErrorMessage(
+            res,
+            "Could not get a response from Palory. Please try again."
+          ),
+          "error"
+        );
+        return;
+      }
 
       const payload = (await res.json().catch(() => null)) as {
         reply?: string;
         addedEvents?: AddedEventItem[];
         searchedClasses?: string[];
-        error?: string;
       } | null;
 
-      if (!res.ok || !payload?.reply) {
+      if (!payload?.reply) {
         setSending(false);
-        showToast(payload?.error || "Could not get a response.", "error");
+        showToast(
+          "Could not get a response from Palory. Please try again.",
+          "error"
+        );
         return;
       }
 
@@ -148,11 +175,10 @@ export default function ChatPage() {
       } else {
         triggerHaptic("light");
       }
-    } catch (err) {
+    } catch {
       setSending(false);
-      const msg =
-        err instanceof Error ? err.message : "Network error during chat.";
-      showToast(msg, "error");
+      setAiDemandNotice(null);
+      showToast("Could not connect to Palory. Please try again.", "error");
     }
   };
 
@@ -176,6 +202,8 @@ export default function ChatPage() {
 
   return (
     <div className="space-y-6 pb-28">
+      <GeminiDemandBanner notice={aiDemandNotice} />
+
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

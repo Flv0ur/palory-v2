@@ -9,6 +9,10 @@ import {
 } from "@google/genai";
 import { type ClassRecord, type EventRecord } from "@/lib/supabase";
 import { getAuthenticatedSupabase } from "@/lib/serverSupabase";
+import {
+  callGeminiSafely,
+  geminiHighDemandResponse,
+} from "@/lib/gemini-limiter";
 
 interface ChatMessageInput {
   role: "user" | "assistant";
@@ -341,10 +345,13 @@ export async function POST(request: Request) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
-      { error: "GEMINI_API_KEY is not configured." },
-      { status: 500 }
+      { error: "AI chat is temporarily unavailable." },
+      { status: 503 }
     );
   }
+
+  const addedEvents: AddedEventSummary[] = [];
+  const searchedClasses: string[] = [];
 
   try {
     const body = (await request.json().catch(() => null)) as {
@@ -402,27 +409,28 @@ export async function POST(request: Request) {
       }));
 
     const ai = new GoogleGenAI({ apiKey });
-    const addedEvents: AddedEventSummary[] = [];
-    const searchedClasses: string[] = [];
-
     let finalReply = "";
 
     for (let round = 0; round < 5; round += 1) {
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash-lite",
-        contents,
-        config: {
-          systemInstruction,
-          tools: [
-            {
-              functionDeclarations: [
-                addCalendarEventsDeclaration,
-                searchClassSourcesDeclaration,
+      const response = await callGeminiSafely(
+        () =>
+          ai.models.generateContent({
+            model: "gemini-2.5-flash-lite",
+            contents,
+            config: {
+              systemInstruction,
+              tools: [
+                {
+                  functionDeclarations: [
+                    addCalendarEventsDeclaration,
+                    searchClassSourcesDeclaration,
+                  ],
+                },
               ],
             },
-          ],
-        },
-      });
+          }),
+        { model: "gemini-2.5-flash-lite" }
+      );
 
       const functionCalls = response.functionCalls;
       if (!functionCalls || functionCalls.length === 0) {
@@ -657,8 +665,18 @@ export async function POST(request: Request) {
       searchedClasses: Array.from(new Set(searchedClasses)),
     });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to generate chat reply.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const highDemand = geminiHighDemandResponse(error);
+    if (highDemand && addedEvents.length > 0) {
+      return NextResponse.json({
+        reply: `Added ${addedEvents.length} event${addedEvents.length === 1 ? "" : "s"} to your calendar.`,
+        addedEvents,
+        searchedClasses: Array.from(new Set(searchedClasses)),
+      });
+    }
+    if (highDemand) return highDemand;
+    return NextResponse.json(
+      { error: "Could not generate a chat response right now." },
+      { status: 500 }
+    );
   }
 }

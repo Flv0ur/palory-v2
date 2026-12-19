@@ -28,6 +28,7 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
+import { GeminiDemandBanner } from "@/components/GeminiDemandBanner";
 import { BottomSheet } from "@/components/BottomSheet";
 import { useToast } from "@/components/ToastProvider";
 import {
@@ -37,6 +38,11 @@ import {
 } from "@/lib/classUtils";
 import { triggerHaptic } from "@/lib/haptics";
 import { getAuthenticatedApiHeaders } from "@/lib/authenticatedApi";
+import {
+  fetchWithGeminiRetry,
+  getAiErrorMessage,
+  type GeminiDemandNotice,
+} from "@/lib/gemini-client";
 import {
   supabase,
   type ClassRecord,
@@ -309,6 +315,8 @@ export default function StudyPage() {
   const [sources, setSources] = useState<SourceRecord[]>([]);
   const [studyPlans, setStudyPlans] = useState<StudyPlanRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [aiDemandNotice, setAiDemandNotice] =
+    useState<GeminiDemandNotice | null>(null);
 
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
 
@@ -497,30 +505,46 @@ export default function StudyPage() {
     triggerHaptic("medium");
 
     try {
-      const res = await fetch("/api/study-plan", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(await getAuthenticatedApiHeaders()),
-        },
-        body: JSON.stringify({
-          classId: genClassId,
-          assessmentType: genAssessmentType,
-          testDate: genTestDate,
-          localDate: todayDate || toLocalDateKey(new Date()),
-          customInstructions: genCustomInstructions,
-        }),
+      const requestBody = JSON.stringify({
+        classId: genClassId,
+        assessmentType: genAssessmentType,
+        testDate: genTestDate,
+        localDate: todayDate || toLocalDateKey(new Date()),
+        customInstructions: genCustomInstructions,
       });
+      const res = await fetchWithGeminiRetry(
+        async () =>
+          fetch("/api/study-plan", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(await getAuthenticatedApiHeaders()),
+            },
+            body: requestBody,
+          }),
+        setAiDemandNotice
+      );
+
+      if (!res.ok) {
+        setGenerating(false);
+        showToast(
+          await getAiErrorMessage(
+            res,
+            "Could not generate the study path. Please try again."
+          ),
+          "error"
+        );
+        return;
+      }
 
       const payload = (await res.json().catch(() => null)) as {
         studyPlan?: StudyPlanRecord;
-        error?: string;
       } | null;
 
-      if (!res.ok || !payload?.studyPlan) {
+      if (!payload?.studyPlan) {
         setGenerating(false);
         showToast(
-          payload?.error || "Could not generate study path.",
+          "Could not generate the study path. Please try again.",
           "error"
         );
         return;
@@ -533,11 +557,10 @@ export default function StudyPage() {
       setGeneratorSheetOpen(false);
       triggerHaptic("upload");
       showToast(`Generated "${created.title}"!`, "success");
-    } catch (err) {
+    } catch {
       setGenerating(false);
-      const msg =
-        err instanceof Error ? err.message : "Network error generating plan.";
-      showToast(msg, "error");
+      setAiDemandNotice(null);
+      showToast("Could not connect to Palory. Please try again.", "error");
     }
   };
 
@@ -984,6 +1007,8 @@ export default function StudyPage() {
 
   return (
     <div className="space-y-6 pb-28">
+      <GeminiDemandBanner notice={aiDemandNotice} />
+
       {/* Header with Live Streak Badge */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
