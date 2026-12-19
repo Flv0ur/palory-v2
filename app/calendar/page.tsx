@@ -501,7 +501,7 @@ export default function CalendarPage() {
       </div>
 
       {/* Monthly Calendar Grid */}
-      <div className="overflow-hidden rounded-3xl border border-zinc-200/85 bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900/80">
+      <div className="rounded-3xl border border-zinc-200/85 bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900/80">
         <div className="grid grid-cols-7 border-b border-zinc-100 bg-zinc-50/70 dark:border-zinc-800/80 dark:bg-zinc-950/60">
           {WEEKDAYS.map((day) => (
             <div
@@ -519,7 +519,7 @@ export default function CalendarPage() {
             <span>Loading calendar...</span>
           </div>
         ) : (
-          <div className="grid grid-cols-7">
+          <div className="grid grid-cols-7 auto-rows-[minmax(82px,auto)] sm:auto-rows-[minmax(110px,auto)]">
             {monthCells.map((cell) => {
               const bucket = itemsByDay.get(cell.dateKey);
               const dayEvents = bucket?.events ?? [];
@@ -544,12 +544,6 @@ export default function CalendarPage() {
                 })),
               ];
 
-              const visibleItems = combinedPreview.slice(0, 3);
-              const overflowCount = Math.max(
-                0,
-                combinedPreview.length - visibleItems.length
-              );
-
               return (
                 <button
                   key={cell.dateKey}
@@ -558,7 +552,7 @@ export default function CalendarPage() {
                     triggerHaptic("selection");
                     setSelectedDateKey(cell.dateKey);
                   }}
-                  className={`tactile-press group relative flex min-h-[82px] flex-col items-stretch border-r border-b border-zinc-100 p-1.5 text-left transition-colors last:border-r-0 sm:min-h-[112px] sm:p-2 dark:border-zinc-800/70 ${
+                  className={`tactile-press group relative flex flex-col items-stretch border-r border-b border-zinc-100 p-1.5 text-left transition-colors last:border-r-0 sm:p-2 dark:border-zinc-800/70 ${
                     isSelected
                       ? "accent-soft-bg ring-2 ring-inset accent-ring accent-soft-bg accent-ring"
                       : cell.inCurrentMonth
@@ -579,16 +573,10 @@ export default function CalendarPage() {
                       {cell.date.getDate()}
                     </span>
 
-                    {combinedPreview.length > 0 && (
-                      <span className="text-[10px] font-medium text-zinc-400 sm:hidden">
-                        {combinedPreview.length}
-                      </span>
-                    )}
                   </div>
 
-                  {/* Compact category pills keep mobile calendar items identifiable. */}
-                  <div className="mt-1.5 flex min-w-0 flex-col gap-0.5 sm:hidden">
-                    {visibleItems.map((item) => {
+                  <div className="mt-1.5 flex min-w-0 flex-col gap-1.5 sm:hidden">
+                    {combinedPreview.map((item) => {
                       const cls = getClassDisplay(item.classId, classes);
                       return (
                         <div
@@ -608,7 +596,7 @@ export default function CalendarPage() {
                               ? String(item.completed)
                               : undefined
                           }
-                          className={`calendar-category-pill min-w-0 max-w-full truncate rounded-md border px-1 text-[9px] leading-4 text-zinc-900 dark:text-zinc-100 ${
+                          className={`calendar-category-pill min-w-0 max-w-full whitespace-normal break-words rounded-md border px-1 py-0.5 text-[9px] leading-snug text-zinc-900 dark:text-zinc-100 ${
                             item.completed ? "line-through opacity-60" : ""
                           }`}
                           style={getCategoryPillStyle(cls.color)}
@@ -619,9 +607,8 @@ export default function CalendarPage() {
                     })}
                   </div>
 
-                  {/* Desktop event & task chips */}
-                  <div className="mt-1.5 hidden flex-col gap-1 sm:flex">
-                    {visibleItems.map((item) => {
+                  <div className="mt-1.5 hidden min-w-0 flex-col gap-1.5 sm:flex">
+                    {combinedPreview.map((item) => {
                       const cls = getClassDisplay(item.classId, classes);
                       return (
                         <div
@@ -641,21 +628,17 @@ export default function CalendarPage() {
                               ? String(item.completed)
                               : undefined
                           }
-                          className={`calendar-category-pill flex items-center gap-1 truncate rounded-xl border px-1.5 py-0.5 text-[11px] font-medium text-zinc-900 dark:text-zinc-100 ${
+                          className={`calendar-category-pill min-w-0 whitespace-normal break-words rounded-xl border px-1.5 py-0.5 text-[11px] leading-snug font-medium text-zinc-900 dark:text-zinc-100 ${
                             item.completed ? "line-through opacity-60" : ""
                           }`}
                           style={getCategoryPillStyle(cls.color)}
                         >
-                          <span className="truncate">{item.title}</span>
+                          <span className="whitespace-normal break-words leading-snug">
+                            {item.title}
+                          </span>
                         </div>
                       );
                     })}
-
-                    {overflowCount > 0 && (
-                      <span className="px-1 text-[10px] font-medium text-zinc-400 dark:text-zinc-500">
-                        +{overflowCount} more
-                      </span>
-                    )}
                   </div>
                 </button>
               );
