@@ -53,6 +53,7 @@ interface DataUpdatedDetail {
   class_id?: string | null;
   completed?: boolean;
   deleted?: boolean;
+  due_date?: string | null;
 }
 
 type CategoryPillStyle = CSSProperties & { "--category-color": string };
@@ -170,6 +171,9 @@ export default function CalendarPage() {
                   : {}),
                 ...(task.id === detail.id && detail.completed !== undefined
                   ? { completed: detail.completed }
+                  : {}),
+                ...(task.id === detail.id && detail.due_date !== undefined
+                  ? { due_date: detail.due_date }
                   : {}),
               }))
         );
@@ -533,6 +537,7 @@ export default function CalendarPage() {
                   id: ev.id,
                   title: ev.title,
                   classId: ev.class_id,
+                  dueDate: null,
                   completed: false,
                 })),
                 ...dayTasks.map((t) => ({
@@ -540,6 +545,7 @@ export default function CalendarPage() {
                   id: t.id,
                   title: t.title,
                   classId: t.class_id,
+                  dueDate: t.due_date,
                   completed: t.completed,
                 })),
               ];
@@ -588,6 +594,9 @@ export default function CalendarPage() {
                             item.kind === "event" ? item.id : undefined
                           }
                           data-class-id={item.classId ?? ""}
+                          data-task-due-date={
+                            item.kind === "task" ? item.dueDate ?? "" : undefined
+                          }
                           data-task-title={
                             item.kind === "task" ? item.title : undefined
                           }
@@ -620,6 +629,9 @@ export default function CalendarPage() {
                             item.kind === "event" ? item.id : undefined
                           }
                           data-class-id={item.classId ?? ""}
+                          data-task-due-date={
+                            item.kind === "task" ? item.dueDate ?? "" : undefined
+                          }
                           data-task-title={
                             item.kind === "task" ? item.title : undefined
                           }
@@ -744,6 +756,7 @@ export default function CalendarPage() {
                   key={task.id}
                   data-task-id={task.id}
                   data-class-id={task.class_id ?? ""}
+                  data-task-due-date={task.due_date ?? ""}
                   data-task-title={task.title}
                   data-task-completed={String(task.completed)}
                   style={{

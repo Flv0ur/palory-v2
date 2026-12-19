@@ -1,12 +1,16 @@
 "use client";
 
 import {
+  useLayoutEffect,
   useEffect,
   useMemo,
+  useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
 } from "react";
 import {
+  ArrowDownWideNarrow,
   CalendarClock,
   Check,
   ChevronDown,
@@ -20,6 +24,10 @@ import {
 } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
 import { triggerGlobalContextMenu } from "@/components/ContextMenu";
+import {
+  localDateTimeToIso,
+  TaskDateTimePicker,
+} from "@/components/TaskDateTimePicker";
 import { useToast } from "@/components/ToastProvider";
 import {
   CLASS_COLOR_PRESETS,
@@ -28,9 +36,14 @@ import {
   getClassDisplay,
 } from "@/lib/classUtils";
 import { triggerHaptic } from "@/lib/haptics";
+import { useSettingsPreferences } from "@/lib/settingsPreferences";
 import { supabase, type ClassRecord, type TaskRecord } from "@/lib/supabase";
 
 type FilterValue = "all" | "misc" | string;
+type TaskSortMode = "soonest" | "latest" | "recent";
+const TASK_SORT_STORAGE_KEY = "palory:tasks-sort";
+const TASK_SORT_CHANGE_EVENT = "palory:tasks-sort-change";
+const TASK_MOTION_DURATION = 220;
 
 interface DataUpdatedDetail {
   table: "tasks" | "events";
@@ -38,20 +51,54 @@ interface DataUpdatedDetail {
   class_id?: string | null;
   completed?: boolean;
   deleted?: boolean;
+  due_date?: string | null;
+}
+
+function getTaskSortSnapshot(): TaskSortMode {
+  try {
+    const saved = window.localStorage.getItem(TASK_SORT_STORAGE_KEY);
+    return saved === "latest" || saved === "recent" ? saved : "soonest";
+  } catch {
+    return "soonest";
+  }
+}
+
+function subscribeToTaskSort(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(TASK_SORT_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(TASK_SORT_CHANGE_EVENT, callback);
+  };
 }
 
 export default function TasksPage() {
   const { showToast } = useToast();
+  const { preferences } = useSettingsPreferences();
 
   const [classes, setClasses] = useState<ClassRecord[]>([]);
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const sortMode = useSyncExternalStore(
+    subscribeToTaskSort,
+    getTaskSortSnapshot,
+    () => "soonest"
+  );
+  const [removingTaskIds, setRemovingTaskIds] = useState<Set<string>>(
+    () => new Set()
+  );
 
   const [activeFilter, setActiveFilter] = useState<FilterValue>("all");
   const [showCompleted, setShowCompleted] = useState(true);
   const [recentlyToggledId, setRecentlyToggledId] = useState<string | null>(null);
 
-  // Bottom quick-add task state
+  const [classPickerOpen, setClassPickerOpen] = useState(false);
+  const [duePickerOpen, setDuePickerOpen] = useState(false);
+  const classPickerRef = useRef<HTMLDivElement>(null);
+  const duePickerRef = useRef<HTMLDivElement>(null);
+  const taskListRef = useRef<HTMLDivElement>(null);
+  const previousTaskRectsRef = useRef(new Map<string, DOMRect>());
+
   const [newTitle, setNewTitle] = useState("");
   const [newClassId, setNewClassId] = useState<string>("misc");
   const [newDueDate, setNewDueDate] = useState("");
@@ -66,6 +113,52 @@ export default function TasksPage() {
   );
   const [savingClass, setSavingClass] = useState(false);
   const [deletingClassId, setDeletingClassId] = useState<string | null>(null);
+
+  const updateSortMode = (nextMode: TaskSortMode) => {
+    try {
+      window.localStorage.setItem(TASK_SORT_STORAGE_KEY, nextMode);
+      window.dispatchEvent(new Event(TASK_SORT_CHANGE_EVENT));
+    } catch {
+      showToast("Could not save your task sort preference.", "error");
+    }
+  };
+
+  useEffect(() => {
+    if (!classPickerOpen && !duePickerOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (
+        classPickerRef.current?.contains(target) ||
+        duePickerRef.current?.contains(target)
+      ) {
+        return;
+      }
+      const activeElement = document.activeElement;
+      if (
+        activeElement instanceof HTMLElement &&
+        (classPickerRef.current?.contains(activeElement) ||
+          duePickerRef.current?.contains(activeElement))
+      ) {
+        activeElement.blur();
+      }
+      setClassPickerOpen(false);
+      setDuePickerOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setClassPickerOpen(false);
+        setDuePickerOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [classPickerOpen, duePickerOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -124,6 +217,9 @@ export default function TasksPage() {
                 : {}),
               ...(task.id === detail.id && detail.completed !== undefined
                 ? { completed: detail.completed }
+                : {}),
+              ...(task.id === detail.id && detail.due_date !== undefined
+                ? { due_date: detail.due_date }
                 : {}),
             }))
       );
@@ -256,10 +352,16 @@ export default function TasksPage() {
       return;
     }
 
+    const dueIso = localDateTimeToIso(newDueDate);
+    if (newDueDate && !dueIso) {
+      triggerHaptic("error");
+      showToast("Choose a valid due date and time.", "error");
+      return;
+    }
+
     setSubmittingTask(true);
     triggerHaptic("medium");
 
-    const dueIso = newDueDate ? new Date(newDueDate).toISOString() : null;
     const targetClassId = newClassId === "misc" ? null : newClassId;
 
     const { data, error } = await supabase
@@ -284,6 +386,8 @@ export default function TasksPage() {
     setTasks((prev) => [created, ...prev]);
     setNewTitle("");
     setNewDueDate("");
+    setClassPickerOpen(false);
+    setDuePickerOpen(false);
     showToast("Task added", "success");
   };
 
@@ -323,17 +427,41 @@ export default function TasksPage() {
 
   const handleDeleteTask = async (task: TaskRecord) => {
     triggerHaptic("heavy");
-    const previous = tasks;
-    setTasks((prev) => prev.filter((t) => t.id !== task.id));
+    const startedAt = performance.now();
+    const motionDuration = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches
+      ? 0
+      : TASK_MOTION_DURATION;
+    setRemovingTaskIds((prev) => new Set(prev).add(task.id));
 
     const { error } = await supabase.from("tasks").delete().eq("id", task.id);
 
     if (error) {
-      setTasks(previous);
+      setRemovingTaskIds((prev) => {
+        const next = new Set(prev);
+        next.delete(task.id);
+        return next;
+      });
       showToast(`Could not delete task: ${error.message}`, "error");
       return;
     }
 
+    const remainingAnimationTime = Math.max(
+      0,
+      motionDuration - (performance.now() - startedAt)
+    );
+    if (remainingAnimationTime > 0) {
+      await new Promise((resolve) =>
+        window.setTimeout(resolve, remainingAnimationTime)
+      );
+    }
+    setTasks((prev) => prev.filter((current) => current.id !== task.id));
+    setRemovingTaskIds((prev) => {
+      const next = new Set(prev);
+      next.delete(task.id);
+      return next;
+    });
     showToast("Task removed", "info");
   };
 
@@ -349,11 +477,28 @@ export default function TasksPage() {
     return map;
   }, [tasks]);
 
+  const sortedTasks = useMemo(() => {
+    return [...tasks].sort((a, b) => {
+      const aDue = a.due_date ? Date.parse(a.due_date) : Number.NaN;
+      const bDue = b.due_date ? Date.parse(b.due_date) : Number.NaN;
+      const aHasDue = Number.isFinite(aDue);
+      const bHasDue = Number.isFinite(bDue);
+      if (aHasDue !== bHasDue) return aHasDue ? -1 : 1;
+      if (sortMode === "recent") {
+        return Date.parse(b.created_at) - Date.parse(a.created_at);
+      }
+      if (aHasDue && bHasDue && aDue !== bDue) {
+        return sortMode === "soonest" ? aDue - bDue : bDue - aDue;
+      }
+      return Date.parse(b.created_at) - Date.parse(a.created_at);
+    });
+  }, [tasks, sortMode]);
+
   const filteredTasks = useMemo(() => {
-    if (activeFilter === "all") return tasks;
-    if (activeFilter === "misc") return tasks.filter((t) => !t.class_id);
-    return tasks.filter((t) => t.class_id === activeFilter);
-  }, [tasks, activeFilter]);
+    if (activeFilter === "all") return sortedTasks;
+    if (activeFilter === "misc") return sortedTasks.filter((t) => !t.class_id);
+    return sortedTasks.filter((t) => t.class_id === activeFilter);
+  }, [sortedTasks, activeFilter]);
 
   const pendingTasks = useMemo(
     () => filteredTasks.filter((t) => !t.completed),
@@ -365,12 +510,75 @@ export default function TasksPage() {
     [filteredTasks]
   );
 
+  useLayoutEffect(() => {
+    const container = taskListRef.current;
+    if (!container) return;
+
+    const nextRects = new Map<string, DOMRect>();
+    container
+      .querySelectorAll<HTMLElement>("[data-task-motion-id]")
+      .forEach((element) => {
+        const id = element.dataset.taskMotionId;
+        if (!id) return;
+
+        const nextRect = element.getBoundingClientRect();
+        const previousRect = previousTaskRectsRef.current.get(id);
+        if (
+          previousRect &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ) {
+          const deltaX = previousRect.left - nextRect.left;
+          const deltaY = previousRect.top - nextRect.top;
+          if (deltaX || deltaY) {
+            element.animate(
+              [
+                { transform: `translate(${deltaX}px, ${deltaY}px)` },
+                { transform: "translate(0, 0)" },
+              ],
+              {
+                duration: TASK_MOTION_DURATION,
+                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              }
+            );
+          }
+        }
+        nextRects.set(id, nextRect);
+      });
+    previousTaskRectsRef.current = nextRects;
+  }, [pendingTasks, completedTasks, showCompleted, removingTaskIds]);
+
   const activeFilterLabel = useMemo(() => {
     if (activeFilter === "all") return "All Classes";
     if (activeFilter === "misc") return MISC_CATEGORY.name;
     return classes.find((c) => c.id === activeFilter)?.name ?? "Class";
   }, [activeFilter, classes]);
 
+  const sortLabel =
+    sortMode === "soonest"
+      ? "Soonest Due First"
+      : sortMode === "latest"
+        ? "Latest Due"
+        : "Recently Added";
+  const selectedClass = classes.find((cls) => cls.id === newClassId);
+  const duePickerLabel = newDueDate
+    ? new Date(newDueDate).toLocaleString([], {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: preferences.timeFormat === "12h",
+      })
+    : "No due date";
+
+  const cycleSortMode = () => {
+    updateSortMode(
+      sortMode === "soonest"
+        ? "latest"
+        : sortMode === "latest"
+          ? "recent"
+          : "soonest"
+    );
+  };
   return (
     <div className="space-y-6 pb-28">
       {/* Header */}
@@ -387,14 +595,25 @@ export default function TasksPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateClassSheet}
-          className="tactile-press inline-flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-xs hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          <FolderPlus className="h-3.5 w-3.5 accent-text accent-text" />
-          <span>New Class</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={cycleSortMode}
+            aria-label={`Task sort order: ${sortLabel}. Change sort order.`}
+            className="tactile-press inline-flex items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white px-3 py-2 text-xs font-medium text-zinc-600 shadow-xs hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            <ArrowDownWideNarrow className="h-3.5 w-3.5 accent-text" />
+            <span>{sortLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={openCreateClassSheet}
+            className="tactile-press inline-flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 shadow-xs hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <FolderPlus className="h-3.5 w-3.5 accent-text" />
+            <span>New Class</span>
+          </button>
+        </div>
       </div>
 
       {/* Task List */}
@@ -419,10 +638,10 @@ export default function TasksPage() {
           </p>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div ref={taskListRef} className="space-y-6">
           {/* Pending tasks */}
           <div className="space-y-2.5">
-            {pendingTasks.map((task, idx) => {
+            {pendingTasks.map((task) => {
               const clsDisplay = getClassDisplay(task.class_id, classes);
               const due = formatDueChip(task.due_date);
               const isBursting = recentlyToggledId === task.id;
@@ -430,13 +649,20 @@ export default function TasksPage() {
               return (
                 <div
                   key={task.id}
-                  data-task-id={task.id}
-                  data-class-id={task.class_id ?? ""}
-                  data-task-title={task.title}
-                  data-task-completed={String(task.completed)}
-                  style={{ animationDelay: `${Math.min(idx * 30, 240)}ms` }}
-                  className="animate-pop-in tactile-card group flex items-center gap-3.5 rounded-2xl border border-zinc-200/80 bg-white px-4 py-3.5 shadow-2xs hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800/90 dark:bg-zinc-900/80 dark:hover:border-zinc-700"
+                  data-task-motion-id={task.id}
+                  className={`task-list-item ${
+                    removingTaskIds.has(task.id) ? "is-removing" : ""
+                  }`}
                 >
+                  <div className="task-list-item-content">
+                    <div
+                      data-task-id={task.id}
+                      data-class-id={task.class_id ?? ""}
+                      data-task-title={task.title}
+                      data-task-completed={String(task.completed)}
+                      data-task-due-date={task.due_date ?? ""}
+                      className="tactile-card group flex items-center gap-3.5 rounded-2xl border border-zinc-200/80 bg-white px-4 py-3.5 shadow-2xs hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800/90 dark:bg-zinc-900/80 dark:hover:border-zinc-700"
+                    >
                     <button
                       type="button"
                       onClick={() => handleToggleTask(task)}
@@ -457,13 +683,13 @@ export default function TasksPage() {
                     </button>
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                      <p className="whitespace-normal break-words text-sm leading-snug font-medium text-zinc-900 dark:text-zinc-100">
                         {task.title}
                       </p>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
                           <span
-                            className="h-2 w-2 rounded-full"
+                            className="h-2 w-2 rounded-full transition-colors duration-200"
                             style={{ backgroundColor: clsDisplay.color }}
                           />
                           {clsDisplay.name}
@@ -505,6 +731,8 @@ export default function TasksPage() {
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
+                    </div>
+                  </div>
                 </div>
               );
             })}
@@ -538,12 +766,20 @@ export default function TasksPage() {
                     return (
                       <div
                         key={task.id}
-                        data-task-id={task.id}
-                        data-class-id={task.class_id ?? ""}
-                        data-task-title={task.title}
-                        data-task-completed={String(task.completed)}
-                        className="animate-pop-in group flex items-center gap-3.5 rounded-2xl border border-zinc-200/60 bg-zinc-50/70 px-4 py-3 transition-all dark:border-zinc-800/60 dark:bg-zinc-900/40"
+                        data-task-motion-id={task.id}
+                        className={`task-list-item ${
+                          removingTaskIds.has(task.id) ? "is-removing" : ""
+                        }`}
                       >
+                        <div className="task-list-item-content">
+                          <div
+                            data-task-id={task.id}
+                            data-class-id={task.class_id ?? ""}
+                            data-task-title={task.title}
+                            data-task-completed={String(task.completed)}
+                            data-task-due-date={task.due_date ?? ""}
+                            className="group flex items-center gap-3.5 rounded-2xl border border-zinc-200/60 bg-zinc-50/70 px-4 py-3 transition-all dark:border-zinc-800/60 dark:bg-zinc-900/40"
+                          >
                           <button
                             type="button"
                             onClick={() => handleToggleTask(task)}
@@ -564,13 +800,13 @@ export default function TasksPage() {
                           </button>
 
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm text-zinc-400 line-through dark:text-zinc-500">
+                            <p className="whitespace-normal break-words text-sm leading-snug text-zinc-400 line-through dark:text-zinc-500">
                               {task.title}
                             </p>
                             <div className="mt-0.5 flex items-center gap-2 text-[11px] text-zinc-400 dark:text-zinc-500">
                               <span className="inline-flex items-center gap-1">
                                 <span
-                                  className="h-1.5 w-1.5 rounded-full opacity-70"
+                                  className="h-1.5 w-1.5 rounded-full opacity-70 transition-colors duration-200"
                                   style={{ backgroundColor: clsDisplay.color }}
                                 />
                                 {clsDisplay.name}
@@ -597,6 +833,8 @@ export default function TasksPage() {
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
+                          </div>
+                        </div>
                       </div>
                     );
                   })}
@@ -702,33 +940,131 @@ export default function TasksPage() {
               className="min-w-[160px] flex-1 rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
             />
 
-            <select
-              aria-label="Task class"
-              value={newClassId}
-              onChange={(e) => {
-                triggerHaptic("selection");
-                setNewClassId(e.target.value);
-              }}
-              className="h-10 max-w-[140px] rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-3 text-xs font-medium text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
-            >
-              <option value="misc">Miscellaneous</option>
-              {classes.map((cls) => (
-                <option key={cls.id} value={cls.id}>
-                  {cls.name}
-                </option>
-              ))}
-            </select>
+            <div ref={classPickerRef} className="relative z-50 shrink-0">
+              <button
+                type="button"
+                aria-label="Task class"
+                aria-haspopup="listbox"
+                aria-expanded={classPickerOpen}
+                onClick={() => {
+                  triggerHaptic("selection");
+                  setDuePickerOpen(false);
+                  setClassPickerOpen((open) => !open);
+                }}
+                className="tactile-press inline-flex h-10 max-w-[160px] items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+              >
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{
+                    backgroundColor:
+                      selectedClass?.color || MISC_CATEGORY.color,
+                  }}
+                />
+                <span className="truncate">
+                  {selectedClass?.name ?? MISC_CATEGORY.name}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+              </button>
 
-            <input
-              type="datetime-local"
-              aria-label="Due date"
-              value={newDueDate}
-              onChange={(e) => {
-                triggerHaptic("selection");
-                setNewDueDate(e.target.value);
-              }}
-              className="h-10 rounded-2xl border border-zinc-200 bg-white dark:bg-zinc-900 px-2.5 text-xs text-zinc-900 dark:text-zinc-100 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
-            />
+              {classPickerOpen && (
+                <div className="animate-picker-pop absolute right-0 bottom-full mb-2 max-h-[min(60dvh,22rem)] w-64 overflow-y-auto rounded-2xl border border-zinc-200/80 bg-white/95 p-1.5 shadow-[0_16px_45px_-12px_rgba(0,0,0,0.28)] backdrop-blur-2xl dark:border-zinc-700/80 dark:bg-zinc-900/95">
+                  <div
+                    role="listbox"
+                    aria-label="Choose a class"
+                    className="space-y-0.5"
+                  >
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={newClassId === "misc"}
+                      onClick={() => {
+                        setNewClassId("misc");
+                        setClassPickerOpen(false);
+                      }}
+                      className="tactile-press flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    >
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: MISC_CATEGORY.color }}
+                      />
+                      <span className="flex-1">{MISC_CATEGORY.name}</span>
+                      {newClassId === "misc" && (
+                        <Check className="h-4 w-4 accent-text" />
+                      )}
+                    </button>
+                    {classes.map((cls) => (
+                      <button
+                        key={cls.id}
+                        type="button"
+                        role="option"
+                        aria-selected={newClassId === cls.id}
+                        onClick={() => {
+                          setNewClassId(cls.id);
+                          setClassPickerOpen(false);
+                        }}
+                        className="tactile-press flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                      >
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: cls.color || "#6366f1",
+                          }}
+                        />
+                        <span className="flex-1 truncate">{cls.name}</span>
+                        {newClassId === cls.id && (
+                          <Check className="h-4 w-4 accent-text" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div ref={duePickerRef} className="relative z-50 shrink-0">
+              <button
+                type="button"
+                aria-label={`Due date and time: ${duePickerLabel}`}
+                aria-haspopup="dialog"
+                aria-expanded={duePickerOpen}
+                onClick={() => {
+                  triggerHaptic("selection");
+                  setClassPickerOpen(false);
+                  setDuePickerOpen((open) => !open);
+                }}
+                className="tactile-press inline-flex h-10 max-w-[180px] items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+              >
+                <CalendarClock className="h-3.5 w-3.5 shrink-0 accent-text" />
+                <span className="truncate">{duePickerLabel}</span>
+              </button>
+
+              {duePickerOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Choose due date and time"
+                  className="animate-picker-pop absolute right-0 bottom-full mb-2 max-h-[min(75dvh,34rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-3xl border border-zinc-200/85 bg-white/95 p-4 shadow-[0_18px_50px_-14px_rgba(0,0,0,0.3)] backdrop-blur-2xl dark:border-zinc-700/85 dark:bg-zinc-900/95"
+                >
+                  <div className="mb-3 flex items-center justify-between">
+                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      Due date &amp; time
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setDuePickerOpen(false)}
+                      className="tactile-press rounded-full px-2.5 py-1 text-[11px] font-medium text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                    >
+                      Done
+                    </button>
+                  </div>
+                  <TaskDateTimePicker
+                    value={newDueDate}
+                    onChange={setNewDueDate}
+                    timeFormat={preferences.timeFormat}
+                    weekStartsOn={preferences.weekStartsOn}
+                  />
+                </div>
+              )}
+            </div>
 
             <button
               type="submit"

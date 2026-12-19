@@ -122,6 +122,67 @@ body {
   );
 }
 
+@keyframes taskListEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pickerPop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes taskListExpand {
+  from {
+    grid-template-rows: minmax(0, 0fr);
+  }
+  to {
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+.task-list-item {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: taskListExpand 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.task-list-item-content {
+  min-height: 0;
+  overflow: hidden;
+  animation: taskListEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.task-list-item.is-removing {
+  grid-template-rows: minmax(0, 0fr);
+  opacity: 0;
+  transform: translateY(-5px);
+  pointer-events: none;
+}
+
+.animate-picker-pop {
+  transform-origin: bottom right;
+  animation: pickerPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 html.theme-transition body,
 html.theme-transition body * {
   transition:
@@ -380,8 +441,14 @@ textarea {
   .animate-check-pop,
   .animate-ripple-burst,
   .animate-shimmer,
-  .animate-float-pulse {
+  .animate-float-pulse,
+  .task-list-item,
+  .task-list-item-content,
+  .animate-picker-pop {
     animation: none;
+  }
+  .task-list-item {
+    transition: none;
   }
   .tactile-press:hover,
   .tactile-press:active,

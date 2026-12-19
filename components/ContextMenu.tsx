@@ -13,6 +13,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarClock,
   CalendarDays,
   Check,
   CheckSquare,
@@ -27,12 +28,18 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import {
+  localDateTimeToIso,
+  TaskDateTimePicker,
+  toLocalDateTimeValue,
+} from "@/components/TaskDateTimePicker";
+import {
   TACTILE_SOUND_CHANGE_EVENT,
   isTactileSoundEnabled,
   setTactileSoundEnabled,
   triggerHaptic,
 } from "@/lib/haptics";
 import { supabase, type ClassRecord } from "@/lib/supabase";
+import { useSettingsPreferences } from "@/lib/settingsPreferences";
 
 interface ContextMenuItem {
   label: string;
@@ -43,6 +50,7 @@ interface ContextMenuItem {
   separatorBefore?: boolean;
   color?: string;
   selected?: boolean;
+  keepOpen?: boolean;
 }
 
 type DataTable = "tasks" | "events";
@@ -53,6 +61,13 @@ interface DataUpdatedDetail {
   class_id?: string | null;
   completed?: boolean;
   deleted?: boolean;
+  due_date?: string | null;
+}
+
+interface TaskDueDateEditorState {
+  taskId: string;
+  taskTitle: string;
+  previousDueDate: string | null;
 }
 
 interface MenuState {
@@ -60,12 +75,70 @@ interface MenuState {
   y: number;
   items: ContextMenuItem[];
   title?: string;
+  dateEditor?: TaskDueDateEditorState;
 }
 
 const DATA_UPDATED_EVENT = "palory:data-updated";
 
 function dispatchDataUpdated(detail: DataUpdatedDetail) {
   window.dispatchEvent(new CustomEvent(DATA_UPDATED_EVENT, { detail }));
+}
+
+function TaskDueDateEditor({
+  taskTitle,
+  dueDate,
+  timeFormat,
+  weekStartsOn,
+  onBack,
+  onSave,
+}: {
+  taskTitle: string;
+  dueDate: string | null;
+  timeFormat: "12h" | "24h";
+  weekStartsOn: "sunday" | "monday";
+  onBack: () => void;
+  onSave: (value: string) => void;
+}) {
+  const [value, setValue] = useState(() => toLocalDateTimeValue(dueDate));
+
+  return (
+    <div className="w-full space-y-3 p-1">
+      <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+        {taskTitle}
+      </p>
+      <TaskDateTimePicker
+        value={value}
+        onChange={setValue}
+        timeFormat={timeFormat}
+        weekStartsOn={weekStartsOn}
+      />
+      <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-2 dark:border-zinc-800">
+        <button
+          type="button"
+          onClick={onBack}
+          className="tactile-press rounded-full px-3 py-2 text-xs font-medium text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+        >
+          Back
+        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onSave("")}
+            className="tactile-press rounded-full px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+          >
+            Clear Date
+          </button>
+          <button
+            type="button"
+            onClick={() => onSave(value)}
+            className="tactile-press rounded-full accent-bg px-3.5 py-2 text-xs font-semibold text-white shadow-xs"
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function triggerGlobalContextMenu(target: HTMLElement) {
@@ -123,6 +196,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { showToast } = useToast();
+  const { preferences } = useSettingsPreferences();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const soundOn = useSyncExternalStore(
     subscribeSoundStore,
@@ -133,6 +207,54 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const contextMenuRequestRef = useRef(0);
 
   const closeMenu = useCallback(() => setMenu(null), []);
+
+  const saveTaskDueDate = useCallback(
+    async (
+      taskId: string,
+      previousDueDate: string | null,
+      nextLocalDueDate: string
+    ) => {
+      const nextDueDate = localDateTimeToIso(nextLocalDueDate);
+      if (nextLocalDueDate && !nextDueDate) {
+        showToast("Choose a valid due date and time.", "error");
+        return;
+      }
+      if (nextDueDate === previousDueDate) {
+        closeMenu();
+        return;
+      }
+
+      closeMenu();
+      dispatchDataUpdated({
+        table: "tasks",
+        id: taskId,
+        due_date: nextDueDate,
+      });
+
+      try {
+        const { error } = await supabase
+          .from("tasks")
+          .update({ due_date: nextDueDate })
+          .eq("id", taskId);
+        if (error) throw error;
+        showToast(
+          nextDueDate ? "Due date updated" : "Due date cleared",
+          "success"
+        );
+      } catch (error) {
+        dispatchDataUpdated({
+          table: "tasks",
+          id: taskId,
+          due_date: previousDueDate,
+        });
+        showToast(
+          `Could not update due date: ${getErrorMessage(error)}`,
+          "error"
+        );
+      }
+    },
+    [closeMenu, showToast]
+  );
 
   const moveToClass = useCallback(
     async (
@@ -279,11 +401,31 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
         if (taskCard) {
           const taskTitle = taskCard.dataset.taskTitle ?? "Task";
           const wasCompleted = taskCard.dataset.taskCompleted === "true";
+          const previousDueDate = taskCard.dataset.taskDueDate || null;
+          items.push({
+            label: "Edit Due Date & Time",
+            icon: CalendarClock,
+            separatorBefore: true,
+            keepOpen: true,
+            onSelect: () =>
+              setMenu((current) =>
+                current
+                  ? {
+                      ...current,
+                      title: "Edit Due Date & Time",
+                      dateEditor: {
+                        taskId: itemId,
+                        taskTitle,
+                        previousDueDate,
+                      },
+                    }
+                  : current
+              ),
+          });
           items.push(
             {
               label: wasCompleted ? "Mark incomplete" : "Mark complete",
               icon: CheckSquare,
-              separatorBefore: true,
               onSelect: () => {
                 const completed = !wasCompleted;
                 dispatchDataUpdated({
@@ -435,7 +577,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const selectItem = (item: ContextMenuItem) => {
     if (item.disabled) return;
     triggerHaptic("light");
-    closeMenu();
+    if (!item.keepOpen) closeMenu();
     item.onSelect();
   };
 
@@ -446,8 +588,10 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
         createPortal(
           <div
             ref={menuRef}
-            role="menu"
-            aria-label="Context menu"
+            role={menu.dateEditor ? "dialog" : "menu"}
+            aria-label={
+              menu.dateEditor ? "Edit task due date and time" : "Context menu"
+            }
             className="animate-pop-in fixed z-[9999] w-[min(14rem,calc(100vw-1rem))] max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/95 p-1.5 shadow-[0_18px_55px_-12px_rgba(24,24,27,0.35)] backdrop-blur-2xl dark:border-zinc-700/80 dark:bg-zinc-900/95 dark:shadow-[0_18px_55px_-12px_rgba(0,0,0,0.75)]"
             style={{ left: menu.x, top: menu.y }}
             onContextMenu={(event) => {
@@ -460,43 +604,72 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
                 {menu.title}
               </div>
             )}
-            {menu.items.map((item, index) => {
-              const Icon = item.icon;
-              return (
-                <div key={`${item.label}-${index}`}>
-                  {item.separatorBefore && (
-                    <div className="my-1 h-px bg-zinc-100 dark:bg-zinc-800" />
-                  )}
-                  <button
-                    type="button"
-                    role={item.selected ? "menuitemradio" : "menuitem"}
-                    aria-checked={item.selected}
-                    disabled={item.disabled}
-                    onClick={() => selectItem(item)}
-                    className={`tactile-press flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 ${
-                      item.danger
-                        ? "text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
-                        : "text-zinc-700 hover:accent-soft-bg hover:accent-text dark:text-zinc-200 hover:accent-soft-bg hover:accent-text"
-                    }`}
-                  >
-                    {item.color && (
-                      <span
-                        aria-hidden="true"
-                        className="h-3 w-3 shrink-0 rounded-full border border-black/10 dark:border-white/15"
-                        style={{ backgroundColor: item.color }}
-                      />
+            {menu.dateEditor ? (
+              <TaskDueDateEditor
+                taskTitle={menu.dateEditor.taskTitle}
+                dueDate={menu.dateEditor.previousDueDate}
+                timeFormat={preferences.timeFormat}
+                weekStartsOn={preferences.weekStartsOn}
+                onBack={() =>
+                  setMenu((current) =>
+                    current
+                      ? {
+                          ...current,
+                          title: "Move to Class / Category",
+                          dateEditor: undefined,
+                        }
+                      : current
+                  )
+                }
+                onSave={(value) => {
+                  const editor = menu.dateEditor;
+                  if (!editor) return;
+                  void saveTaskDueDate(
+                    editor.taskId,
+                    editor.previousDueDate,
+                    value
+                  );
+                }}
+              />
+            ) : (
+              menu.items.map((item, index) => {
+                const Icon = item.icon;
+                return (
+                  <div key={`${item.label}-${index}`}>
+                    {item.separatorBefore && (
+                      <div className="my-1 h-px bg-zinc-100 dark:bg-zinc-800" />
                     )}
-                    {Icon && (
-                      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
-                    )}
-                    <span className="truncate">{item.label}</span>
-                    {item.selected && (
-                      <Check className="ml-auto h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    )}
-                  </button>
-                </div>
-              );
-            })}
+                    <button
+                      type="button"
+                      role={item.selected ? "menuitemradio" : "menuitem"}
+                      aria-checked={item.selected}
+                      disabled={item.disabled}
+                      onClick={() => selectItem(item)}
+                      className={`tactile-press flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                        item.danger
+                          ? "text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                          : "text-zinc-700 hover:accent-soft-bg hover:accent-text dark:text-zinc-200 hover:accent-soft-bg hover:accent-text"
+                      }`}
+                    >
+                      {item.color && (
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 rounded-full border border-black/10 dark:border-white/15"
+                          style={{ backgroundColor: item.color }}
+                        />
+                      )}
+                      {Icon && (
+                        <Icon className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+                      )}
+                      <span className="truncate">{item.label}</span>
+                      {item.selected && (
+                        <Check className="ml-auto h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                    </button>
+                  </div>
+                );
+              })
+            )}
           </div>,
           document.body
         )}
