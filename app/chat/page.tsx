@@ -360,7 +360,7 @@ export default function ChatPage() {
       )}
 
       {/* Bottom-Anchored Chat Composer Dock */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[82px] z-40 px-3 sm:bottom-[88px]">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(82px+env(safe-area-inset-bottom))] z-40 px-3 sm:bottom-[calc(88px+env(safe-area-inset-bottom))]">
         <form
           onSubmit={handleSubmit}
           className="pointer-events-auto mx-auto flex max-w-4xl items-end gap-2 rounded-3xl border border-zinc-200/85 bg-white/92 p-2.5 shadow-[0_10px_38px_-10px_rgba(0,0,0,0.18)] backdrop-blur-2xl dark:border-zinc-800/90 dark:bg-zinc-900/92 dark:shadow-[0_12px_40px_-10px_rgba(0,0,0,0.68)]"
@@ -372,7 +372,7 @@ export default function ChatPage() {
             onKeyDown={handleKeyDown}
             disabled={sending}
             placeholder="Message Palory... (e.g. 'soccer practice every Tuesday until May 15')"
-            className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-zinc-200/80 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
+            className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-zinc-200/80 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:accent-strong-border focus:bg-white dark:focus:bg-zinc-800 focus:outline-none dark:border-zinc-700"
           />
 
           <button

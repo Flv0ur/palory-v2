@@ -104,6 +104,51 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+button,
+[role="button"],
+[role="tab"],
+a[href] {
+  min-width: 44px;
+  min-height: 44px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    transform 100ms ease,
+    filter 100ms ease;
+}
+
+input:not([type="hidden"]):not([type="file"]):not(.sr-only),
+select,
+textarea {
+  min-height: 44px;
+}
+
+button,
+[role="button"],
+[role="tab"],
+a[href],
+input:not([type="hidden"]):not(.sr-only),
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+button:active:not(:disabled),
+[role="button"]:active,
+[role="tab"]:active,
+a[href]:active {
+  transform: scale(0.96);
+  filter: brightness(0.95);
+  transition:
+    transform 100ms ease,
+    filter 100ms ease;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
 .accent-bg,
 .accent-gradient {
   color: var(--accent-on-primary);
@@ -402,8 +447,9 @@ textarea {
 }
 
 .tactile-press:active {
-  transform: scale(0.935) translateY(1px);
-  transition-duration: 90ms;
+  transform: scale(0.96);
+  filter: brightness(0.95);
+  transition-duration: 100ms;
 }
 
 .tactile-card {
@@ -433,6 +479,20 @@ textarea {
   scrollbar-width: none;
 }
 
+.context-menu-scroll {
+  scrollbar-color: rgb(113 113 122 / 0.45) transparent;
+  scrollbar-width: thin;
+}
+
+.context-menu-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.context-menu-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: rgb(113 113 122 / 0.45);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
   .animate-sheet-up,
@@ -452,6 +512,10 @@ textarea {
   }
   .tactile-press:hover,
   .tactile-press:active,
+  button:active:not(:disabled),
+  [role="button"]:active,
+  [role="tab"]:active,
+  a[href]:active,
   .tactile-card:hover,
   .tactile-card:active {
     transform: none;

@@ -251,6 +251,14 @@ export default function CalendarPage() {
     return map;
   }, [events, tasks]);
 
+  const upcomingAgendaDays = useMemo(
+    () =>
+      [...itemsByDay.entries()]
+        .filter(([dateKey]) => !todayKey || dateKey >= todayKey)
+        .sort(([dateA], [dateB]) => dateA.localeCompare(dateB)),
+    [itemsByDay, todayKey]
+  );
+
   const selectedDayItems = useMemo(() => {
     return itemsByDay.get(selectedDateKey) ?? { events: [], tasks: [] };
   }, [itemsByDay, selectedDateKey]);
@@ -440,7 +448,7 @@ export default function CalendarPage() {
       </div>
 
       {/* Monthly Calendar Grid */}
-      <div className="rounded-3xl border border-zinc-200/85 bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900/80">
+      <div className="hidden rounded-3xl border border-zinc-200/85 bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900/80 md:block">
         <div className="grid grid-cols-7 border-b border-zinc-100 bg-zinc-50/70 dark:border-zinc-800/80 dark:bg-zinc-950/60">
           {weekdays.map((day) => (
             <div
@@ -594,10 +602,176 @@ export default function CalendarPage() {
         )}
       </div>
 
+      <div className="space-y-4 md:hidden">
+        <div className="rounded-2xl border accent-border accent-soft-bg px-4 py-3.5">
+          <p className="text-sm leading-relaxed accent-text">
+            Full month calendar grid is optimized for desktop — switch to a wider
+            screen for the full grid view, or view your upcoming schedule below.
+          </p>
+        </div>
+
+        <section
+          aria-label="Mobile agenda"
+          className="rounded-3xl border border-zinc-200/85 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/80"
+        >
+          <div className="mb-3">
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+              Upcoming schedule
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Tap the menu on an item to change its class or due date.
+            </p>
+          </div>
+
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-sm text-zinc-500">
+              <Loader2 className="h-5 w-5 animate-spin accent-text" />
+              <span>Loading your schedule...</span>
+            </div>
+          ) : upcomingAgendaDays.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-zinc-200 px-4 py-6 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+              Nothing upcoming yet.
+            </p>
+          ) : (
+            <div className="max-h-[65dvh] space-y-5 overflow-y-auto overscroll-contain pr-1">
+              {upcomingAgendaDays.map(([dateKey, dayItems]) => {
+                const [year, month, day] = dateKey.split("-").map(Number);
+                const dateLabel =
+                  dateKey === todayKey
+                    ? "Today"
+                    : new Date(year, month - 1, day).toLocaleDateString([], {
+                        weekday: "long",
+                        month: "long",
+                        day: "numeric",
+                      });
+
+                return (
+                  <section key={dateKey} aria-label={dateLabel}>
+                    <h3 className="mb-2 border-b border-zinc-100 pb-1.5 text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:border-zinc-800 dark:text-zinc-400">
+                      {dateLabel}
+                    </h3>
+                    <div className="space-y-2">
+                      {dayItems.events.map((ev) => {
+                        const cls = getClassDisplay(ev.class_id, classes);
+                        return (
+                          <div
+                            key={ev.id}
+                            data-event-id={ev.id}
+                            data-class-id={ev.class_id ?? ""}
+                            className="calendar-category-pill flex min-w-0 items-center gap-2 rounded-2xl border px-2 py-1.5 text-zinc-900 dark:text-zinc-100"
+                            style={getCategoryPillStyle(cls.color)}
+                          >
+                            <div className="min-w-0 flex-1 px-1">
+                              <p className="break-words text-sm font-medium">
+                                {ev.title}
+                              </p>
+                              <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="h-3 w-3" />
+                                  {formatTime(ev.start_time, preferences.timeFormat)}
+                                </span>
+                                <span>·</span>
+                                <span>{cls.name}</span>
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(event) =>
+                                triggerGlobalContextMenu(event.currentTarget)
+                              }
+                              aria-label={`Change category for event "${ev.title}"`}
+                              className="tactile-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-600 hover:bg-black/5 dark:text-zinc-300 dark:hover:bg-white/10"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                          </div>
+                        );
+                      })}
+
+                      {dayItems.tasks.map((task) => {
+                        const cls = getClassDisplay(task.class_id, classes);
+                        return (
+                          <div
+                            key={task.id}
+                            data-task-id={task.id}
+                            data-class-id={task.class_id ?? ""}
+                            data-task-due-date={task.due_date ?? ""}
+                            data-task-title={task.title}
+                            data-task-completed={String(task.completed)}
+                            className={`calendar-category-pill flex min-w-0 items-center gap-2 rounded-2xl border px-2 py-1.5 text-zinc-900 dark:text-zinc-100 ${
+                              task.completed ? "opacity-70" : ""
+                            }`}
+                            style={getCategoryPillStyle(cls.color)}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleToggleTask(task)}
+                              aria-label={`Toggle "${task.title}"`}
+                              className="tactile-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+                              style={{ color: cls.color }}
+                            >
+                              <span
+                                className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${
+                                  task.completed
+                                    ? "border-current bg-current"
+                                    : "border-current"
+                                }`}
+                              >
+                                {task.completed && (
+                                  <Check
+                                    className="h-3 w-3 text-white"
+                                    strokeWidth={3}
+                                  />
+                                )}
+                              </span>
+                            </button>
+                            <div className="min-w-0 flex-1">
+                              <p
+                                className={`break-words text-sm font-medium ${
+                                  task.completed
+                                    ? "text-zinc-400 line-through dark:text-zinc-500"
+                                    : ""
+                                }`}
+                              >
+                                {task.title}
+                              </p>
+                              <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-300">
+                                Due{" "}
+                                {task.due_date
+                                  ? formatTime(
+                                      task.due_date,
+                                      preferences.timeFormat
+                                    )
+                                  : ""}{" "}
+                                · {cls.name}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(event) =>
+                                triggerGlobalContextMenu(event.currentTarget)
+                              }
+                              aria-label={`Change category or due date for task "${task.title}"`}
+                              className="tactile-press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-600 hover:bg-black/5 dark:text-zinc-300 dark:hover:bg-white/10"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
       {/* Selected Day Agenda */}
       <section
         key={selectedDateKey}
-        className="animate-pop-in rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/75"
+        className="animate-pop-in hidden rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-xs md:block dark:border-zinc-800 dark:bg-zinc-900/75"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -761,7 +935,7 @@ export default function CalendarPage() {
       </section>
 
       {/* Bottom-Anchored Action Bar (above BottomDock) */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[82px] z-40 px-3 sm:bottom-[88px]">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(82px+env(safe-area-inset-bottom))] z-40 px-3 sm:bottom-[calc(88px+env(safe-area-inset-bottom))]">
         <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-center gap-2.5 rounded-2xl border border-zinc-200/85 bg-white/90 p-2 shadow-[0_10px_35px_-10px_rgba(0,0,0,0.16)] backdrop-blur-2xl dark:border-zinc-800/90 dark:bg-zinc-900/90 dark:shadow-[0_12px_38px_-10px_rgba(0,0,0,0.65)]">
           <button
             type="button"

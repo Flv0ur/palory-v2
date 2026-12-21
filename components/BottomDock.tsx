@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 import {
   BookOpen,
   CalendarDays,
@@ -10,7 +11,7 @@ import {
   Settings,
   Upload,
 } from "lucide-react";
-import { triggerHaptic } from "@/lib/haptics";
+import { isTactileSoundEnabled, triggerHaptic } from "@/lib/haptics";
 
 const NAV_ITEMS = [
   { label: "Calendar", href: "/calendar", icon: CalendarDays },
@@ -24,6 +25,22 @@ const OPEN_SETTINGS_EVENT = "palory:open-settings";
 
 export function BottomDock() {
   const pathname = usePathname();
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!isTactileSoundEnabled()) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const control = target.closest<HTMLElement>(
+        "button:not(:disabled), a[href], [role='button'], [role='tab']"
+      );
+      if (control) triggerHaptic("light");
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () =>
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, []);
 
   const activeIndex = Math.max(
     0,
@@ -76,7 +93,7 @@ export function BottomDock() {
       </header>
 
       {/* Bottom Floating Navigation Dock */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-4 sm:pb-5">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <nav
           aria-label="Primary bottom navigation"
           className="pointer-events-auto relative grid w-full max-w-lg grid-cols-5 items-center rounded-2xl border border-zinc-200/80 bg-white/85 p-1.5 shadow-[0_12px_40px_-10px_rgba(0,0,0,0.18)] backdrop-blur-2xl dark:border-zinc-800/90 dark:bg-zinc-900/85 dark:shadow-[0_14px_44px_-10px_rgba(0,0,0,0.65)]"

@@ -235,7 +235,7 @@ export function TaskDateTimePicker({
                 })}
                 aria-pressed={isSelected}
                 onClick={() => setDate(date)}
-                className={`tactile-press h-8 rounded-xl text-xs font-medium ${
+                className={`tactile-press mx-auto flex h-8 w-8 min-h-0 min-w-0 items-center justify-center rounded-xl text-xs font-medium ${
                   isSelected
                     ? "accent-bg text-white shadow-xs"
                     : isCurrentMonth
@@ -250,18 +250,18 @@ export function TaskDateTimePicker({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3">
-        <div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
           <p className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
             Time
           </p>
-          <p className="text-[10px] text-zinc-400 dark:text-zinc-500">
+          <p className="whitespace-nowrap text-[10px] text-zinc-400 dark:text-zinc-500">
             {selectedDate
               ? `Due at ${formatTime(selectedDate, timeFormat)}`
               : "Choose a date first"}
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <input
             key={`hour-${selectedDate?.getHours() ?? "none"}-${timeFormat}`}
             aria-label="Hour"

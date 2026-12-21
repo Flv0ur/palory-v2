@@ -1296,7 +1296,7 @@ export default function StudyPage() {
 
       {/* Bottom-Anchored Study Path Switcher & Generator Dock */}
       {studyPlans.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[82px] z-40 px-3 sm:bottom-[88px]">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(82px+env(safe-area-inset-bottom))] z-40 px-3 sm:bottom-[calc(88px+env(safe-area-inset-bottom))]">
           <div className="pointer-events-auto mx-auto flex max-w-4xl items-center gap-2 rounded-3xl border border-zinc-200/85 bg-white/92 p-2.5 shadow-[0_10px_38px_-10px_rgba(0,0,0,0.18)] backdrop-blur-2xl dark:border-zinc-800/90 dark:bg-zinc-900/92 dark:shadow-[0_12px_40px_-10px_rgba(0,0,0,0.68)]">
             <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto">
               {studyPlans.map((plan) => {
@@ -1584,7 +1584,7 @@ export default function StudyPage() {
                     Select a term, then tap its matching definition.
                   </p>
                 </div>
-                <div className="grid grid-cols-2 gap-3 sm:gap-5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5">
                   <div className="space-y-2.5">
                     <p className="px-1 text-[10px] font-extrabold tracking-[0.16em] text-zinc-400 uppercase">
                       Terms

@@ -829,7 +829,7 @@ export default function UploadPage() {
       />
 
       {/* Bottom-Anchored Class Tabs + Upload Dock (above main BottomDock) */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[82px] z-40 px-3 sm:bottom-[88px]">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(82px+env(safe-area-inset-bottom))] z-40 px-3 sm:bottom-[calc(88px+env(safe-area-inset-bottom))]">
         <div
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}

@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -73,6 +74,8 @@ interface TaskDueDateEditorState {
 interface MenuState {
   x: number;
   y: number;
+  anchorX: number;
+  anchorY: number;
   items: ContextMenuItem[];
   title?: string;
   dateEditor?: TaskDueDateEditorState;
@@ -112,26 +115,26 @@ function TaskDueDateEditor({
         timeFormat={timeFormat}
         weekStartsOn={weekStartsOn}
       />
-      <div className="flex items-center justify-between gap-2 border-t border-zinc-100 pt-2 dark:border-zinc-800">
+      <div className="flex items-center justify-between gap-2 whitespace-nowrap border-t border-zinc-100 pt-2 dark:border-zinc-800">
         <button
           type="button"
           onClick={onBack}
-          className="tactile-press rounded-full px-3 py-2 text-xs font-medium text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+          className="tactile-press shrink-0 rounded-full px-3 py-2 text-xs font-medium text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
         >
           Back
         </button>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => onSave("")}
-            className="tactile-press rounded-full px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+            className="tactile-press shrink-0 rounded-full px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
           >
             Clear Date
           </button>
           <button
             type="button"
             onClick={() => onSave(value)}
-            className="tactile-press rounded-full accent-bg px-3.5 py-2 text-xs font-semibold text-white shadow-xs"
+            className="tactile-press shrink-0 rounded-full accent-bg px-3.5 py-2 text-xs font-semibold text-white shadow-xs"
           >
             Save
           </button>
@@ -293,18 +296,22 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
     [showToast]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!menu) return;
 
     const menuWidth = menuRef.current?.offsetWidth ?? 224;
     const menuHeight = menuRef.current?.offsetHeight ?? 280;
+    const margin = menu.dateEditor ? 12 : 8;
+    const left = menu.dateEditor
+      ? menu.anchorX - menuWidth / 2
+      : menu.anchorX;
     const x = Math.max(
-      8,
-      Math.min(menu.x, window.innerWidth - menuWidth - 8)
+      margin,
+      Math.min(left, window.innerWidth - menuWidth - margin)
     );
     const y = Math.max(
-      8,
-      Math.min(menu.y, window.innerHeight - menuHeight - 8)
+      margin,
+      Math.min(menu.anchorY, window.innerHeight - menuHeight - margin)
     );
 
     if (x !== menu.x || y !== menu.y) {
@@ -565,6 +572,8 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
       setMenu({
         x: event.clientX,
         y: event.clientY,
+        anchorX: event.clientX,
+        anchorY: event.clientY,
         items: [...items, ...globalItems],
         title: table && itemId ? "Move to Class / Category" : pathname,
       });
@@ -592,7 +601,11 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
             aria-label={
               menu.dateEditor ? "Edit task due date and time" : "Context menu"
             }
-            className="animate-pop-in fixed z-[9999] w-[min(14rem,calc(100vw-1rem))] max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/95 p-1.5 shadow-[0_18px_55px_-12px_rgba(24,24,27,0.35)] backdrop-blur-2xl dark:border-zinc-700/80 dark:bg-zinc-900/95 dark:shadow-[0_18px_55px_-12px_rgba(0,0,0,0.75)]"
+            className={`context-menu-scroll animate-pop-in fixed z-[9999] max-h-[calc(100dvh-24px)] overflow-x-hidden overflow-y-auto rounded-2xl border border-zinc-200/90 bg-white/95 p-1.5 shadow-[0_18px_55px_-12px_rgba(24,24,27,0.35)] backdrop-blur-2xl dark:border-zinc-700/80 dark:bg-zinc-900/95 dark:shadow-[0_18px_55px_-12px_rgba(0,0,0,0.75)] ${
+              menu.dateEditor
+                ? "w-[320px] max-w-[calc(100vw-24px)] sm:w-[340px]"
+                : "w-[min(14rem,calc(100vw-1rem))]"
+            }`}
             style={{ left: menu.x, top: menu.y }}
             onContextMenu={(event) => {
               event.preventDefault();

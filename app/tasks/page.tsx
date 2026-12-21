@@ -96,6 +96,12 @@ export default function TasksPage() {
   const [duePickerOpen, setDuePickerOpen] = useState(false);
   const classPickerRef = useRef<HTMLDivElement>(null);
   const duePickerRef = useRef<HTMLDivElement>(null);
+  const duePickerPopupRef = useRef<HTMLDivElement>(null);
+  const [duePickerPosition, setDuePickerPosition] = useState<{
+    left: number;
+    top: number;
+    maxHeight: number;
+  } | null>(null);
   const taskListRef = useRef<HTMLDivElement>(null);
   const previousTaskRectsRef = useRef(new Map<string, DOMRect>());
 
@@ -159,6 +165,53 @@ export default function TasksPage() {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [classPickerOpen, duePickerOpen]);
+
+  useLayoutEffect(() => {
+    if (!duePickerOpen) return;
+
+    const placePicker = () => {
+      const trigger = duePickerRef.current?.querySelector("button");
+      const picker = duePickerPopupRef.current;
+      if (!trigger || !picker) return;
+
+      const triggerBounds = trigger.getBoundingClientRect();
+      const margin = 12;
+      const popupWidth = picker.getBoundingClientRect().width;
+      const pickerHeight = picker.scrollHeight;
+      const aboveSpace = Math.max(0, triggerBounds.top - margin - 8);
+      const belowSpace = Math.max(
+        0,
+        window.innerHeight - triggerBounds.bottom - margin - 8
+      );
+      const opensAbove =
+        aboveSpace >= pickerHeight || aboveSpace >= belowSpace;
+      const availableHeight = opensAbove ? aboveSpace : belowSpace;
+      const maxHeight = Math.max(
+        0,
+        Math.min(window.innerHeight - margin * 2, availableHeight)
+      );
+      const height = Math.min(pickerHeight, maxHeight);
+      const left = Math.max(
+        margin,
+        Math.min(
+          triggerBounds.left + (triggerBounds.width - popupWidth) / 2,
+          window.innerWidth - popupWidth - margin
+        )
+      );
+      const top = opensAbove
+        ? triggerBounds.top - 8 - height
+        : triggerBounds.bottom + 8;
+
+      setDuePickerPosition({ left, top, maxHeight });
+    };
+
+    const frameId = window.requestAnimationFrame(placePicker);
+    window.addEventListener("resize", placePicker);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.removeEventListener("resize", placePicker);
+    };
+  }, [duePickerOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -846,7 +899,7 @@ export default function TasksPage() {
       )}
 
       {/* Bottom-Anchored Class Filter + Quick-Add Task Dock */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[82px] z-40 px-3 sm:bottom-[88px]">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(82px+env(safe-area-inset-bottom))] z-40 px-3 sm:bottom-[calc(88px+env(safe-area-inset-bottom))]">
         <div className="pointer-events-auto mx-auto max-w-4xl space-y-2 rounded-3xl border border-zinc-200/85 bg-white/90 p-3 shadow-[0_10px_35px_-10px_rgba(0,0,0,0.16)] backdrop-blur-2xl dark:border-zinc-800/90 dark:bg-zinc-900/90 dark:shadow-[0_12px_38px_-10px_rgba(0,0,0,0.65)]">
           {/* Class Filter Strip */}
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -1029,6 +1082,7 @@ export default function TasksPage() {
                 aria-expanded={duePickerOpen}
                 onClick={() => {
                   triggerHaptic("selection");
+                  setDuePickerPosition(null);
                   setClassPickerOpen(false);
                   setDuePickerOpen((open) => !open);
                 }}
@@ -1040,9 +1094,16 @@ export default function TasksPage() {
 
               {duePickerOpen && (
                 <div
+                  ref={duePickerPopupRef}
                   role="dialog"
                   aria-label="Choose due date and time"
-                  className="animate-picker-pop absolute right-0 bottom-full mb-2 max-h-[min(75dvh,34rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-3xl border border-zinc-200/85 bg-white/95 p-4 shadow-[0_18px_50px_-14px_rgba(0,0,0,0.3)] backdrop-blur-2xl dark:border-zinc-700/85 dark:bg-zinc-900/95"
+                  className="context-menu-scroll animate-picker-pop fixed z-[60] w-[320px] max-w-[calc(100vw-24px)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-3xl border border-zinc-200/85 bg-white/95 p-4 shadow-[0_18px_50px_-14px_rgba(0,0,0,0.3)] backdrop-blur-2xl sm:w-[340px] dark:border-zinc-700/85 dark:bg-zinc-900/95"
+                  style={{
+                    left: duePickerPosition?.left ?? 12,
+                    top: duePickerPosition?.top ?? 12,
+                    maxHeight:
+                      duePickerPosition?.maxHeight ?? "calc(100dvh - 24px)",
+                  }}
                 >
                   <div className="mb-3 flex items-center justify-between">
                     <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">

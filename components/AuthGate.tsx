@@ -5,6 +5,7 @@ import { Sparkles } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { SettingsMenu } from "@/components/SettingsMenu";
+import { triggerHaptic } from "@/lib/haptics";
 import {
   applyAppearance,
   DEFAULT_APPEARANCE,
@@ -101,6 +102,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    triggerHaptic("light");
     setSubmitting(true);
     setErrorMessage("");
     setNotice("");
@@ -127,7 +129,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   if (checkingSession) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-neutral-950 text-sm text-neutral-400">
+      <div className="flex min-h-dvh items-center justify-center bg-neutral-950 px-4 text-sm text-neutral-400">
         Loading Palory…
       </div>
     );
@@ -136,10 +138,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!session) {
     return (
       <main
-        className="flex min-h-screen items-center justify-center bg-neutral-950 px-4 py-10 text-white"
+        className="flex min-h-dvh items-center justify-center bg-neutral-950 px-4 py-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-white"
         style={{ colorScheme: "dark" }}
       >
-        <section className="w-full max-w-md rounded-3xl border border-neutral-800 bg-neutral-900 p-7 shadow-2xl shadow-black/40 sm:p-9">
+        <section className="w-full max-w-md rounded-3xl border border-neutral-800 bg-neutral-900 p-5 shadow-2xl shadow-black/40 sm:p-9">
           <div className="mb-7 flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#6366f1] text-2xl font-bold text-white shadow-lg shadow-indigo-500/20">
               P
@@ -200,7 +202,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             <button
               type="submit"
               disabled={submitting}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#6366f1] px-4 py-3 font-semibold text-white transition hover:bg-[#4f46e5] disabled:cursor-wait disabled:opacity-60"
+              className="tactile-press flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#6366f1] px-4 py-3 font-semibold text-white transition hover:bg-[#4f46e5] disabled:cursor-wait disabled:opacity-60"
             >
               <Sparkles className="h-4 w-4" />
               {submitting
@@ -216,11 +218,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => {
+                triggerHaptic("selection");
                 setMode(mode === "sign_in" ? "sign_up" : "sign_in");
                 setErrorMessage("");
                 setNotice("");
               }}
-              className="font-semibold text-indigo-400 hover:text-indigo-300"
+              className="tactile-press inline-flex items-center justify-center px-2 font-semibold text-indigo-400 hover:text-indigo-300"
             >
               {mode === "sign_in" ? "Create an account" : "Sign in"}
             </button>
